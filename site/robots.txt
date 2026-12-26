@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://samuelisola.netlify.app/sitemap.xml
+Sitemap: https://samuelisola.pages.dev/sitemap.xml
