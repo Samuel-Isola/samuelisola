@@ -3,7 +3,7 @@ export default {
 
   defaults: {
     name: 'The Trust Researcher',
-    url: 'https://samuelisola.netlify.app',
+    url: 'https://samuelisola.pages.dev',
     language: 'en-NG',
     timezone: 'Africa/Lagos',
     currency: 'USD',
