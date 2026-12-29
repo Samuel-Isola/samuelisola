@@ -395,7 +395,7 @@ export function projectPage(content, slug) {
   const at = list.findIndex((p) => p.slug === slug);
   if (at < 0) return null;
   const p = list[at];
-  const url = `${ctx.base}/projects/${p.slug}.html`;
+  const url = `${ctx.base}/projects/${p.slug}`;
   const img = heroImage(p.images?.[0], ctx, 1);
   const title = `${p.name}: case study | ${BRAND.name}`;
   const description = text(p.description) || p.lead;
@@ -509,7 +509,7 @@ export function notePage(content, slug) {
   const list = ctx.notes;
   const n = list.find((x) => x.slug === slug);
   if (!n || n.byHand) return null;
-  const url = `${ctx.base}/trust_studies/articles/${n.slug}.html`;
+  const url = `${ctx.base}/trust_studies/articles/${n.slug}`;
   const img = heroImage(n.images?.[0], ctx, 2);
   const title = `${n.title} | ${BRAND.name}`;
   const description = text(n.description) || n.summary;
@@ -564,8 +564,8 @@ export function sitemapUrls(content) {
   const ctx = makeCtx(content);
   return [
     { loc: `${ctx.base}/`, priority: '1.0' },
-    ...ctx.projects.map((p) => ({ loc: `${ctx.base}/projects/${p.slug}.html`, priority: '0.8' })),
+    ...ctx.projects.map((p) => ({ loc: `${ctx.base}/projects/${p.slug}`, priority: '0.8' })),
     { loc: `${ctx.base}/trust_studies/`, priority: '0.7' },
-    ...ctx.notes.map((n) => ({ loc: `${ctx.base}/trust_studies/articles/${n.slug}.html`, priority: '0.7' })),
+    ...ctx.notes.map((n) => ({ loc: `${ctx.base}/trust_studies/articles/${n.slug}`, priority: '0.7' })),
   ];
 }

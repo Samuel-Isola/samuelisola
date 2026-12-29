@@ -199,3 +199,11 @@ test('publicEntry keeps only schema fields', () => {
   assert.equal(e.updatedBy, undefined);
   assert.equal(e[tf], goodItem()[tf]);
 });
+
+test('sample: numbered sample values still pass the field pattern', async () => {
+  const { sampleValue } = await import('../shared/sample.js');
+  const field = { type: 'text', label: 'Name in analytics', pattern: '^[a-z0-9_]+$', sample: 'sample' };
+  assert.equal(sampleValue(field, 0), 'sample');
+  assert.equal(sampleValue(field, 1), 'sample_2');
+  assert.equal(sampleValue({ ...field, pattern: undefined }, 1), 'sample-2');
+});

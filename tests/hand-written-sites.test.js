@@ -80,8 +80,10 @@ test('headers: a site-wide rule is spread over the site folder and never touches
   const { scopeSiteRules } = await import('../scripts/_headers.js');
   const text = '/*\n  X-Frame-Options: DENY\n\n/src/fonts/*\n  Cache-Control: public, max-age=31536000\n';
   const out = scopeSiteRules(text, [
-    { name: 'index.html', dir: false }, { name: 'projects', dir: true }, { name: 'admin', dir: true }, { name: '_headers', dir: false },
+    { name: 'index.html', dir: false }, { name: 'projects', dir: true }, { name: 'admin', dir: true }, { name: '_headers', dir: false }, { name: 'privacy.html', dir: false },
   ]);
+  assert.match(out, /^\/privacy\.html\n  X-Frame-Options: DENY/m);
+  assert.match(out, /^\/privacy\n  X-Frame-Options: DENY/m);
   assert.match(out, /^\/\n  X-Frame-Options: DENY/);
   assert.match(out, /\/index\.html\n  X-Frame-Options: DENY/);
   assert.match(out, /\/projects\/\*\n  X-Frame-Options: DENY/);

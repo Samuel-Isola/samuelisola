@@ -15,6 +15,7 @@ export function scopeSiteRules(text, entries) {
   for (const { name, dir } of entries) {
     if (RESERVED.has(name)) continue;
     paths.push(dir ? `/${name}/*` : `/${name}`);
+    if (!dir && name.endsWith('.html') && name !== 'index.html') paths.push(`/${name.slice(0, -5)}`);
   }
   return blocks
     .flatMap((b) => (b.path === '/*' ? paths.map((path) => ({ ...b, path })) : [b]))

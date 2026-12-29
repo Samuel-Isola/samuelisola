@@ -146,4 +146,6 @@ test('sitemap: lists the home page, every case study, the notes list and every n
   const urls = sitemapUrls(base).map((u) => u.loc);
   assert.equal(urls.length, 1 + base.types.projects.length + 1 + base.types.notes.length);
   assert.ok(urls.includes('https://samuelisola.pages.dev/trust_studies/'));
+  assert.deepEqual(urls.filter((u) => u.endsWith('.html')), [], 'Cloudflare redirects .html addresses');
+  assert.match(projectPage(base, 'dhd-community'), /<link rel="canonical" href="https:\/\/samuelisola\.pages\.dev\/projects\/dhd-community">/);
 });

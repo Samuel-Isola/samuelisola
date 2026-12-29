@@ -4,7 +4,11 @@ const optionValue = (o) => (o && typeof o === 'object' ? o.value : o);
 export function sampleValue(f, i = 0, now = Date.now()) {
   const cut = (v) => (f.max && typeof v === 'string' ? v.slice(0, f.max) : v);
   const opts = (f.options || []).map(optionValue);
-  if (f.sample !== undefined) return typeof f.sample === 'string' && i > 0 ? `${f.sample}-${i + 1}` : f.sample;
+  if (f.sample !== undefined) {
+    if (typeof f.sample !== 'string' || i === 0) return f.sample;
+    const dashed = `${f.sample}-${i + 1}`;
+    return !f.pattern || new RegExp(f.pattern).test(dashed) ? dashed : `${f.sample}_${i + 1}`;
+  }
   switch (f.type) {
     case 'text': return cut(i === 0 && f.placeholder ? f.placeholder : `${f.label} ${i + 1}`);
     case 'textarea': return cut(i === 0 && f.placeholder ? f.placeholder : `A short sample of the ${f.label.toLowerCase()} for item ${i + 1}.`);
