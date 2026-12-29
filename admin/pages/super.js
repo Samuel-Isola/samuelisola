@@ -3,11 +3,13 @@ import { icon } from '../core/icons.js';
 import { toast, confirmBox } from '../core/ui.js';
 import { toDateInput, fromDateInput } from '../core/format.js';
 import { TIERS, TIER_LABEL, FEATURES, LIMIT_LABEL, defaultPlan } from '../../shared/plans.js';
+import { KIT_VERSION } from '../../shared/version.js';
 
 export default function superAdmin(page, ctx) {
   const { store, access, kit } = ctx;
   const plan = structuredClone(store.plan);
   let dirty = false;
+  const kitBehind = !ctx.demo && (ctx.store.kitState?.version || '') !== KIT_VERSION;
 
   ctx.top({ title: 'Super admin', actions: html`<button type="button" class="btn btn-primary btn-sm" data-act="save" disabled>Save</button>` });
   const saveBtn = () => document.querySelector('[data-act="save"]');
@@ -54,7 +56,8 @@ export default function superAdmin(page, ctx) {
 
     <section class="card" aria-labelledby="pj-h">
       <h2 class="h2" id="pj-h">This project</h2>
-      <dl class="kv"><dt>Data</dt><dd>${ctx.demo ? 'Demo (sample data in this browser)' : 'Your Firebase project'}</dd><dt>Firebase</dt><dd>${kit.firebase.projectId || 'Not added to site.config.js yet'}</dd><dt>Cloudinary</dt><dd>${kit.cloudinary.cloudName || 'Not added to site.config.js yet'}</dd><dt>Site</dt><dd><a href="${ctx.store.settings.url}" target="_blank" rel="noopener">${ctx.store.settings.url}</a></dd></dl>
+      <dl class="kv"><dt>Data</dt><dd>${ctx.demo ? 'Demo (sample data in this browser)' : 'Your Firebase project'}</dd><dt>Firebase</dt><dd>${kit.firebase.projectId || 'Not added to site.config.js yet'}</dd><dt>Cloudinary</dt><dd>${kit.cloudinary.cloudName || 'Not added to site.config.js yet'}</dd><dt>Site</dt><dd><a href="${ctx.store.settings.url}" target="_blank" rel="noopener">${ctx.store.settings.url}</a></dd><dt>Kit</dt><dd>${KIT_VERSION}</dd></dl>
+      ${kitBehind ? html`<div class="notice notice-warn">${icon('alert', 18)}<span>The database was last updated for kit ${ctx.store.kitState?.version || 'an older version'}, and this copy is ${KIT_VERSION}. Run <code>npm run migrate</code> in the client folder.</span></div>` : ''}
     </section>`);
   draw();
 

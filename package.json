@@ -10,9 +10,13 @@
     "setup": "node scripts/setup.js",
     "seed": "node scripts/seed.js",
     "seed:check": "node scripts/seed.js --check",
+    "sample": "node scripts/sample-content.js",
     "rules": "node scripts/rules.js",
     "rules:deploy": "node scripts/rules.js --deploy",
     "import": "node scripts/import-csv.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "upgrade": "node scripts/upgrade.js",
+    "migrate": "node scripts/migrate.js",
+    "stamp": "node scripts/stamp.js"
   }
 }

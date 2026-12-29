@@ -29,3 +29,7 @@ test('rules: server-only collections have no client writes', () => {
   assert.match(rules, /match \/config\/plan \{\s+allow read: if isStaff\(\);\s+allow write: if isSuper\(\);/);
   assert.match(rules, /affectedKeys\(\)\.hasAny\(\['_live'\]\)/);
 });
+
+test('rules: a search image that lives on the site (a file path, no Cloudinary id) is accepted', () => {
+  assert.match(rules, /hasOnly\(\['id', 'w', 'h', 'alt', 'focus', 'src', 'srcset'\]\) && \(!\('id' in /);
+});

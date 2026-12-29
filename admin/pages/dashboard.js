@@ -6,6 +6,7 @@ import { ago, greeting, dateShort, dayKey, num, plural, siteZone } from '../core
 import { entryLine } from '../core/entry-ui.js';
 import { validateEntry, validateSections } from '../../shared/checks.js';
 import { entryTitle } from '../../shared/content.js';
+import { installState, install, nudgeHidden, hideNudge, HOW } from '../core/install.js';
 
 const DAY = 86400000;
 const lc = (s) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -118,6 +119,17 @@ export default async function dashboard(page, ctx) {
       <div class="meter ${p >= 100 ? 'is-full' : p >= 80 ? 'is-warn' : ''}" role="img" aria-label="${label}: ${n} of ${of}"><i data-css="--w:${p}%"></i></div></div>`;
   };
 
+  const appState = installState();
+  const appCard = ['ready', 'ios'].includes(appState) && !nudgeHidden() ? html`
+    <section class="card card-soft" aria-labelledby="app-h" data-app>
+      <div class="row between"><h2 class="h2" id="app-h">Put the admin on your ${appState === 'ios' ? 'home screen' : 'phone or desktop'}</h2>
+        <button type="button" class="icon-btn" data-act="app-hide" aria-label="Don't show this again">${icon('x', 18)}</button></div>
+      <p class="small">It opens like an app, in its own window, and always has your latest admin.</p>
+      ${appState === 'ready'
+        ? html`<div><button type="button" class="btn btn-primary btn-sm" data-act="app-install">${icon('smartphone', 16)} Install the admin</button></div>`
+        : html`<p class="small strong">${HOW.ios}</p>`}
+    </section>` : '';
+
   const shortcuts = html`
     <section class="card" aria-labelledby="sc-h">
       <h2 class="h2" id="sc-h">Shortcuts</h2>
@@ -165,6 +177,7 @@ export default async function dashboard(page, ctx) {
       </section>
 
       ${shortcuts}
+      ${appCard}
       ${careCard}
     </div>`);
 
@@ -186,6 +199,8 @@ export default async function dashboard(page, ctx) {
   const off = store.on((what) => { if (what === 'pub' && ctx.alive) renderPending(); });
 
   ctx.act({
+    'app-hide': () => { hideNudge(); page.querySelector('[data-app]')?.remove(); toast('Hidden. You can still install the admin from the Appearance page.'); },
+    'app-install': async () => { if (await install()) { page.querySelector('[data-app]')?.remove(); toast('Installed. Find the admin on your home screen or apps list.'); } },
     'care-hide': async () => {
       await store.saveSite({ 'care.hiddenUntil': Date.now() + 30 * DAY }, { quiet: true });
       page.querySelector('[data-care]')?.remove();

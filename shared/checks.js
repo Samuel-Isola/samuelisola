@@ -1,4 +1,4 @@
-import { isEmpty, entryTitle, sectionFields, getPath, optionValues, optionLabel } from './content.js';
+import { isEmpty, isShown, entryTitle, sectionFields, getPath, optionValues, optionLabel } from './content.js';
 
 export { optionValues, optionLabel };
 
@@ -8,20 +8,26 @@ const COLOR_RE = /^#[0-9a-f]{6}$/i;
 const CURRENCY_RE = /^[A-Z]{3}$/;
 
 function validZone(tz) {
+  if (typeof tz !== 'string') return false;
   try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; }
 }
 function validLocale(tag) {
+  if (typeof tag !== 'string') return false;
   try { return Intl.getCanonicalLocales(tag).length === 1; } catch { return false; }
 }
 
 export function checkField(field, v) {
+  return checkType(field, v) || (field.check && !isEmpty(v) ? field.check(v) : null);
+}
+
+function checkType(field, v) {
   const label = field.label || 'This field';
   if (isEmpty(v)) {
     if (field.type === 'images') return field.min || field.required ? 'Has no photo' : null;
     return field.required || field.min ? `${label} is empty` : null;
   }
   switch (field.type) {
-    case 'text': case 'textarea':
+    case 'text': case 'textarea': case 'code':
       if (typeof v !== 'string') return `${label} should be text`;
       if (field.max && v.length > field.max) return `${label} is too long (${v.length} of ${field.max} characters)`;
       if (field.pattern && !new RegExp(field.pattern).test(v)) return field.patternMessage || `${label} is not in the right format`;
@@ -37,6 +43,8 @@ export function checkField(field, v) {
       return null;
     case 'select':
       return field.options && !optionValues(field.options).includes(v) ? `${label} has a choice that isn't on the list` : null;
+    case 'secret': return typeof v === 'string' && v.length <= 24 ? null : `${label} should be saved with its Save key button`;
+    case 'datetime': return typeof v === 'number' && Number.isFinite(v) ? null : `${label} should be a date and time`;
     case 'color': return COLOR_RE.test(v) ? null : `${label} should be a colour code like #A07A2C`;
     case 'currency': return CURRENCY_RE.test(v) ? null : `${label} should be a 3-letter currency code like NGN or USD`;
     case 'timezone': return validZone(v) ? null : `${label} isn't a time zone name like Africa/Lagos or Europe/London`;
@@ -45,18 +53,19 @@ export function checkField(field, v) {
       if (!Array.isArray(v)) return `${label} should be a list of photos`;
       if (field.min && v.length < field.min) return v.length ? `Needs at least ${field.min} photos` : 'Has no photo';
       if (field.max && v.length > field.max) return `Has more than ${field.max} photos`;
-      const noAlt = v.findIndex((img) => !img?.alt?.trim());
+      const noAlt = v.findIndex((img) => typeof img?.alt !== 'string' || !img.alt.trim());
       if (noAlt >= 0) return `Photo ${noAlt + 1} has no description`;
       return null;
     }
     case 'url': return URL_RE.test(v) ? null : `${label} should be a full link that starts with https://`;
-    case 'email': return EMAIL_RE.test(v) ? null : `${label} should be a full email address, like name@example.com`;
+    case 'email': return typeof v === 'string' && v.length <= 254 && EMAIL_RE.test(v) ? null : `${label} should be a full email address, like name@example.com`;
     case 'phone': return /^\d{10,15}$/.test(String(v).replace(/[\s+()-]/g, '')) ? null : `${label} should be 10 to 15 digits with the country code`;
     case 'list': {
       if (!Array.isArray(v)) return `${label} should be a list`;
       if (field.max && v.length > field.max) return `${label} has more than ${field.max} items`;
       for (let i = 0; i < v.length; i++) {
         for (const [k, sub] of Object.entries(field.fields || {})) {
+          if (!isShown(sub, v[i])) continue;
           const msg = checkField(sub, v[i]?.[k]);
           if (msg) return `${field.one || 'Item'} ${i + 1}: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}`;
         }
@@ -70,6 +79,7 @@ export function checkField(field, v) {
 export function validateEntry(type, data) {
   const out = [];
   for (const [key, field] of Object.entries(type.fields)) {
+    if (!isShown(field, data)) continue;
     const message = checkField(field, data?.[key]);
     if (message) out.push({ field: key, label: field.label, message });
   }

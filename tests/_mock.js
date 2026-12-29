@@ -19,14 +19,15 @@ export const env = {
 export async function idToken(claims) {
   const now = Math.floor(Date.now() / 1000);
   const h = b64url(enc.encode(JSON.stringify({ alg: 'RS256', kid: 'k1' })));
-  const p = b64url(enc.encode(JSON.stringify({ aud: PROJECT, iss: `https://securetoken.google.com/${PROJECT}`, iat: now, exp: now + 3600, ...claims })));
+  const p = b64url(enc.encode(JSON.stringify({ aud: PROJECT, iss: `https://securetoken.google.com/${PROJECT}`, iat: now, exp: now + 3600, auth_time: now, ...claims })));
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keyPair.privateKey, enc.encode(`${h}.${p}`));
   return `${h}.${p}.${b64url(sig)}`;
 }
 
 export const docs = new Map();
 export const calls = [];
-export const reset = (seed = {}) => { docs.clear(); calls.length = 0; for (const [k, v] of Object.entries(seed)) docs.set(k, structuredClone(v)); };
+export const authUsers = new Map();
+export const reset = (seed = {}) => { docs.clear(); calls.length = 0; authUsers.clear(); for (const [k, v] of Object.entries(seed)) docs.set(k, structuredClone(v)); };
 
 const OPS = { EQUAL: (a, b) => a === b, LESS_THAN_OR_EQUAL: (a, b) => a <= b, GREATER_THAN_OR_EQUAL: (a, b) => a >= b, GREATER_THAN: (a, b) => a > b, LESS_THAN: (a, b) => a < b, ARRAY_CONTAINS: (a, b) => Array.isArray(a) && a.includes(b) };
 const getPath = (o, p) => p.replace(/`/g, '').split('.').reduce((v, k) => v?.[k], o);
@@ -49,16 +50,18 @@ function runQuery(q) {
 }
 
 function applyWrite(w) {
-  if (w.delete) { docs.delete(w.delete.split('/documents/')[1]); return; }
+  if (w.delete) { docs.delete(w.delete.split('/documents/')[1]); return {}; }
   const path = w.update.name.split('/documents/')[1];
   if (w.currentDocument?.exists === false && docs.has(path)) throw Object.assign(new Error('exists'), { status: 409 });
   const data = decodeFields(w.update.fields);
   if (w.updateMask) {
     const cur = structuredClone(docs.get(path) || {});
     for (const fp of w.updateMask.fieldPaths) setPath(cur, fp, getPath(data, fp));
-    for (const t of w.updateTransforms || []) setPath(cur, t.fieldPath, (getPath(cur, t.fieldPath) || 0) + decode(t.increment));
+    const after = (w.updateTransforms || []).map((t) => { const v = (getPath(cur, t.fieldPath) || 0) + decode(t.increment); setPath(cur, t.fieldPath, v); return { integerValue: String(v) }; });
     docs.set(path, cur);
+    return { transformResults: after };
   } else docs.set(path, data);
+  return {};
 }
 
 const reply = (body, status = 200) => new Response(body == null ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -74,7 +77,7 @@ globalThis.fetch = async (input, opts = {}) => {
   if (url.host === 'hooks.test') return reply({});
   if (url.host === 'api.cloudinary.com') return reply({ result: 'ok' });
   if (url.host === 'identitytoolkit.googleapis.com') {
-    if (url.pathname.endsWith('accounts:lookup')) return reply({ users: [] });
+    if (url.pathname.endsWith('accounts:lookup')) return reply({ users: (body.email || []).map((e) => authUsers.get(e)).filter(Boolean) });
     if (url.pathname.endsWith('accounts:sendOobCode')) return reply({ oobLink: 'https://x.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=CODE123' });
     if (url.pathname.endsWith('/accounts')) return reply({ localId: 'new-uid' });
     return reply({});
@@ -84,8 +87,9 @@ globalThis.fetch = async (input, opts = {}) => {
     if (p === ':runQuery') return reply(runQuery(body.structuredQuery).map((k) => ({ document: asDoc(k) })));
     if (p === ':runAggregationQuery') return reply([{ result: { aggregateFields: { n: { integerValue: String(runQuery(body.structuredAggregationQuery.structuredQuery).length) } } } }]);
     if (p === ':commit') {
-      try { body.writes.forEach(applyWrite); } catch (e) { return reply({ error: { status: 'ALREADY_EXISTS' } }, 409); }
-      return reply({});
+      let writeResults;
+      try { writeResults = body.writes.map(applyWrite); } catch (e) { return reply({ error: { status: 'ALREADY_EXISTS' } }, 409); }
+      return reply({ writeResults });
     }
     const path = p.replace(/^\//, '');
     if (method === 'GET') return docs.has(path) ? reply(asDoc(path)) : reply({ error: { status: 'NOT_FOUND' } }, 404);

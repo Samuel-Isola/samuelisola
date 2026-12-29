@@ -17,7 +17,7 @@ export function sectionForm(page, ctx, opts) {
   const {
     def, doc = {}, save, title, intro = '',
     readOnly = () => false, note = () => '', hidden = () => false,
-    below = {}, live = {}, top = '', bottom = '', onChange = () => {},
+    below = {}, live = {}, top = '', bottom = '', onChange = () => {}, secret,
   } = opts;
   const { store } = ctx;
   setImageCloud(store.kit.cloudinary.cloudName);
@@ -35,13 +35,14 @@ export function sectionForm(page, ctx, opts) {
     const body = html`${note(sKey, s)}
       ${Object.entries(s.fields).map(([fKey, f]) => wrap(`${sKey}.${fKey}`, f))}
       ${below[sKey] ? below[sKey](values) : ''}`;
+    const heading = s.heading ? html`<h2 class="eyebrow section-head">${s.heading}</h2>` : '';
     if (s.fold) {
-      return html`<details class="card page-seo" data-fold="${sKey}">
+      return html`${heading}<details class="card page-seo" data-fold="${sKey}">
         <summary><span class="fold-head"><span class="h2" id="s-${sKey}">${s.label}</span><span class="tiny muted" data-live="fold-${sKey}"></span></span>${icon('down', 18)}</summary>
         <div class="stack">${body}</div>
       </details>`;
     }
-    return html`<section class="card stack" aria-labelledby="s-${sKey}">
+    return html`${heading}<section class="card stack" aria-labelledby="s-${sKey}">
       <h2 class="h2" id="s-${sKey}">${s.label}</h2>
       ${body}
     </section>`;
@@ -105,8 +106,9 @@ export function sectionForm(page, ctx, opts) {
       showErrors(); redrawLive(); onChange(p, v, values);
     },
     upload,
+    secret: secret ? async (p, v) => { const hint = await secret(p, v); values[p] = hint; redrawLive(); return hint; } : undefined,
   });
   redrawLive();
   ctx.guard(async () => { queue.cancel(); await flush(); return true; });
-  return { values, refresh: redrawLive, cleanup: () => off() };
+  return { values, refresh: redrawLive, flush: async () => { queue.cancel(); await flush(); }, cleanup: () => off() };
 }

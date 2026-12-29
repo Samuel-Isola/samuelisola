@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+.dev.vars
+.kit-publish.json
+.kit-backup/
+.wrangler/
+.netlify/
+.DS_Store
+*.service-account.json
+*-firebase-adminsdk-*.json
+*.kit-new
+SETUP-*.md

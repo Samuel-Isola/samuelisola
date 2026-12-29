@@ -32,6 +32,7 @@ export default function siteSettings(page, ctx) {
     doc: {
       site: { name: store.settings.name, url: store.settings.url, brandColor: store.settings.brandColor },
       region: { language: store.settings.language, timezone: store.settings.timezone, currency: store.settings.currency },
+      security: { idleMinutes: store.settings.idleMinutes },
     },
     title: 'Site settings',
     intro: 'The basics every page uses: your site name, web address, language, time zone and currency. Changes reach the website the next time you publish.',

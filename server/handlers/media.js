@@ -1,5 +1,5 @@
-import { handler, readJson, json, fail, staff, loadPlan, serverDb, kit, sha1Hex } from '../core.js';
-import { typeKeys } from '../../shared/schema.js';
+import { handler, readJson, json, fail, staff, loadPlan, serverDb, canPublish, kit, sha1Hex } from '../core.js';
+import { typeKeys, pages } from '../../shared/schema.js';
 
 const cloud = (env) => ({
   name: env.CLOUDINARY_CLOUD_NAME || kit.cloudinary.cloudName,
@@ -11,6 +11,25 @@ const cloud = (env) => ({
 async function sign(params, secret) {
   const base = Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join('&');
   return sha1Hex(base + secret);
+}
+
+const SITE_DOCS = ['site', 'settings', 'project', 'seo', 'theme', 'seasons', 'popups'];
+
+async function mustBeUnused(db, user, id) {
+  const quoted = JSON.stringify(id);
+  const uses = (v) => {
+    const text = JSON.stringify(v ?? null);
+    return text.includes(quoted) || text.includes(`/${id}"`) || text.includes(`/${id}.`);
+  };
+  for (const t of typeKeys) {
+    const live = await db.query(t, { where: [['status', '==', 'live']] });
+    if (live.some(uses)) fail(409, 'A live entry uses this photo. Hide that entry or swap the photo first.');
+    const booked = await db.query(t, { where: [['goLiveAt', '>', 0]], limit: 200 });
+    if (booked.some(uses)) fail(409, 'A scheduled entry uses this photo. Swap the photo or cancel the date first.');
+  }
+  if (user.isOwner) return;
+  const docs = await Promise.all([...SITE_DOCS.map((n) => db.get(`config/${n}`)), ...Object.keys(pages).map((k) => db.get(`pages/${k}`))]);
+  if (docs.some(uses)) fail(409, 'This photo is used on the website. Ask the owner to remove it there first.');
 }
 
 let usageCache = { at: 0, data: null };
@@ -25,20 +44,20 @@ export default handler(async (request, env) => {
     const plan = await loadPlan(env);
     if (plan.maintenance.on && !user.super) fail(423, plan.maintenance.message || 'Updates are paused for maintenance.');
     const f = String(folder || c.folder);
-    if (f !== c.folder && !f.startsWith(`${c.folder}/`)) fail(400, 'That folder is not allowed.');
-    const params = { folder: f, timestamp: Math.floor(Date.now() / 1000) };
+    const nested = f.startsWith(`${c.folder}/`) && /^[\w-]+(\/[\w-]+)*$/.test(f.slice(c.folder.length + 1));
+    if (f !== c.folder && !nested) fail(400, 'That folder is not allowed.');
+    const params = { allowed_formats: 'jpg,jpeg,png,webp,gif,avif,heic', folder: f, timestamp: Math.floor(Date.now() / 1000) };
     return json({ cloudName: c.name, apiKey: c.key, params, signature: await sign(params, c.secret) });
   }
 
   if (action === 'delete') {
     const id = String(publicId || '');
-    if (!id.startsWith(`${c.folder}/`)) fail(400, 'That photo is not part of this site.');
+    if (!id.startsWith(`${c.folder}/`) || !/^[\w.-]+(\/[\w.-]+)*$/.test(id) || id.split('/').some((s) => s === '..' || s === '.')) fail(400, 'That photo is not part of this site.');
+    const plan = await loadPlan(env);
+    if (!canPublish(user, plan)) fail(403, 'Deleting a photo is permanent, so only someone who can publish can do it.');
+    if (plan.maintenance.on && !user.super) fail(423, plan.maintenance.message || 'Updates are paused for maintenance.');
     const db = serverDb(env);
-    for (const t of typeKeys) {
-      const using = await db.query(t, { where: [['imageIds', 'array-contains', id]] });
-      const live = using.find((e) => e.status === 'live');
-      if (live) fail(409, 'A live entry uses this photo. Hide that entry or swap the photo first.');
-    }
+    await mustBeUnused(db, user, id);
     const params = { public_id: id, timestamp: Math.floor(Date.now() / 1000) };
     const form = new URLSearchParams({ ...params, api_key: c.key, signature: await sign(params, c.secret) });
     const r = await fetch(`https://api.cloudinary.com/v1_1/${c.name}/image/destroy`, { method: 'POST', body: form });

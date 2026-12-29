@@ -30,7 +30,7 @@ export default async function team(page, ctx) {
           const me = u.id === store.user.uid;
           const owner = u.role === 'owner';
           return html`<div class="li li-tall">
-            <span class="mono">${(u.name || u.email || '?').slice(0, 1).toUpperCase()}</span>
+            <span class="mono">${String(u.name || u.email || '?').slice(0, 1).toUpperCase()}</span>
             <span class="li-main"><span class="li-title">${u.name || u.email}${me ? html` <span class="tag t-you">You</span>` : ''}</span>
               <span class="li-sub">${u.email}${u.invited ? ' · invite sent' : u.lastSignIn ? ` · signed in ${ago(u.lastSignIn)}` : ''}</span></span>
             ${owner ? html`<span class="tag t-owner">Owner</span>` : html`
@@ -92,7 +92,7 @@ export default async function team(page, ctx) {
       try {
         await store.team('setPublish', { uid: u.id, on: el.checked });
         u.publish = el.checked;
-        toast(el.checked ? `${u.name} can publish now. It applies the next time they open the admin.` : `${u.name} now marks things ready for you.`);
+        toast(el.checked ? `${u.name} can publish now. It applies the next time they open the admin.` : `${u.name} now marks things ready for you. They have been signed out so it applies at once.`);
       } catch (err) { el.checked = !el.checked; toast(err.message, { tone: 'bad' }); }
       el.disabled = false;
     }),
@@ -108,6 +108,10 @@ export default async function team(page, ctx) {
           const r = await store.team('resend', { uid: u.id });
           invite = { name: u.name || u.email, email: u.email, link: r.link };
           draw();
+        } },
+        { label: 'Sign them out everywhere', icon: 'lock', sub: 'For a lost phone or a shared computer', run: async () => {
+          await store.team('signoutAll', { uid: u.id });
+          toast(`${u.name || 'They'} will need their password again on every device.`);
         } },
         { label: 'Remove from the team', icon: 'trash', danger: true, sub: 'They can no longer sign in', run: async () => {
           if (!(await confirmBox({ title: `Remove ${u.name || u.email}?`, body: 'Their login stops working straight away. What they made stays.', ok: 'Remove', danger: true }))) return;

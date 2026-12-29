@@ -1,10 +1,11 @@
 import { html, raw, setHtml, on } from './dom.js';
 import { icon } from './icons.js';
-import { toDateInput, fromDateInput, moneySymbol } from './format.js';
-import { isEmpty, optionLabel } from '../../shared/content.js';
+import { toDateInput, fromDateInput, toSiteInput, fromSiteInput, siteZone, moneySymbol } from './format.js';
+import { isEmpty, isShown, optionLabel } from '../../shared/content.js';
 import { contactHref } from '../../shared/contact.js';
 import { checkKeyword, KEYWORD_MAX } from '../../shared/seo.js';
 import { imageUrl } from '../../shared/cloudinary.js';
+import { cleanCode } from '../../shared/tracking.js';
 import { COMMON_CURRENCIES, LOCALES, allCurrencies, allTimezones, currencyName, currencySymbol, localeName, offsetLabel } from '../../shared/locale.js';
 
 const TEXTY = ['text', 'textarea'];
@@ -78,6 +79,14 @@ export function fieldHtml(key, f, v, { live, prefix = '', disabled = false, curr
   switch (f.type) {
     case 'text': case 'url': case 'email':
       return html`<div class="field">${label}<input id="${id}" class="input" name="${key}" type="${f.type === 'text' ? 'text' : f.type}" value="${v ?? ''}" placeholder="${f.placeholder || ''}" ${raw(inv)} ${raw(dis)} ${desc} ${f.type !== 'text' ? raw('autocapitalize="off" spellcheck="false"') : ''}>${after}</div>`;
+    case 'code':
+      return html`<div class="field">${label}<input id="${id}" class="input input-code" name="${key}" type="text" data-code value="${v ?? ''}" placeholder="${f.placeholder || ''}" autocapitalize="off" autocomplete="off" spellcheck="false" ${raw(inv)} ${raw(dis)} ${desc}>${after}</div>`;
+    case 'secret':
+      return html`<div class="field" data-secret="${key}"><span class="label" id="${id}-l">${f.label}</span>
+        ${v ? html`<p class="small row">${icon('key', 16)}<span>Saved. Ends in <code>${String(v).replace(/^\W+/, '')}</code></span></p>` : html`<p class="tiny muted">No key saved yet.</p>`}
+        ${disabled ? '' : html`<div class="input-group"><input id="${id}" class="input input-code" type="password" data-secret-in="${key}" placeholder="${v ? 'Paste a new key to replace it' : f.placeholder || 'Paste the key'}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-labelledby="${id}-l" ${desc}><button type="button" class="btn" data-secret-save="${key}">${icon('check', 16)} Save key</button></div>
+        ${v ? html`<button type="button" class="linkish tiny" data-secret-del="${key}">Remove this key</button>` : ''}`}
+        <span class="tiny muted" data-secret-state="${key}" role="status"></span>${help}</div>`;
     case 'textarea':
       return html`<div class="field">${label}<textarea id="${id}" class="input" name="${key}" rows="${f.max > 200 ? 5 : 3}" placeholder="${f.placeholder || ''}" ${raw(inv)} ${raw(dis)} ${desc}>${v ?? ''}</textarea>${after}</div>`;
     case 'money':
@@ -86,6 +95,8 @@ export function fieldHtml(key, f, v, { live, prefix = '', disabled = false, curr
       return html`<div class="field">${label}<input id="${id}" class="input" name="${key}" type="number" inputmode="decimal" value="${v ?? ''}" ${raw(dis)} ${desc}>${after}</div>`;
     case 'date':
       return html`<div class="field">${label}<input id="${id}" class="input" name="${key}" type="date" value="${toDateInput(v)}" ${raw(dis)} ${desc}>${after}</div>`;
+    case 'datetime':
+      return html`<div class="field">${label}<input id="${id}" class="input" name="${key}" type="datetime-local" value="${toSiteInput(v)}" ${raw(inv)} ${raw(dis)} ${desc}><p class="tiny muted">Time zone: ${String(siteZone() || 'UTC').replace(/_/g, ' ')}</p>${after}</div>`;
     case 'phone':
       return html`<div class="field">${label}<div class="input-group"><input id="${id}" class="input" name="${key}" type="tel" inputmode="tel" value="${v ?? ''}" placeholder="2348012345678" ${raw(inv)} ${raw(dis)} ${desc}>${f.test ? html`<button type="button" class="btn" data-wa-test="${key}" ${raw(dis)}>${icon('chat', 16)} Test in WhatsApp</button>` : ''}</div>${after}</div>`;
     case 'select':
@@ -138,7 +149,10 @@ function listItems(key, f, arr, prefix) {
           <button type="button" class="icon-btn btn-danger" data-list-del="${key}" data-i="${i}" aria-label="Remove ${f.one || 'item'} ${i + 1}">${icon('trash', 18)}</button>
         </span>
       </div>
-      ${subs.map(([sk, sf]) => fieldHtml(`${key}::${i}::${sk}`, sf, item?.[sk], { prefix }))}
+      ${subs.map(([sk, sf]) => {
+        const one = fieldHtml(`${key}::${i}::${sk}`, sf, item?.[sk], { prefix });
+        return sf.showIf ? html`<div data-cond="${key}::${i}::${sk}" ${isShown(sf, item) ? '' : 'hidden'}>${one}</div>` : one;
+      })}
     </div>`)}
     ${!f.max || arr.length < f.max ? html`<button type="button" class="btn" data-list-add="${key}">${icon('plus', 18)} Add ${f.one || 'item'}</button>` : html`<p class="help">That's the most this list takes (${f.max}).</p>`}`;
 }
@@ -149,12 +163,14 @@ function parse(el, f) {
     case 'toggle': return el.checked;
     case 'money': case 'number': { const s = el.value.replace(/[^\d.]/g, ''); return s === '' ? null : Number(s); }
     case 'date': return fromDateInput(el.value);
+    case 'datetime': return fromSiteInput(el.value);
     case 'phone': return el.value.replace(/[^\d]/g, '');
+    case 'code': return cleanCode(f, el.value);
     default: return el.value;
   }
 }
 
-export function bindFields(root, fields, { get, set, prefix = '', upload }) {
+export function bindFields(root, fields, { get, set, prefix = '', upload, secret }) {
   const off = [];
   const subDef = (name) => {
     if (fields[name]) return [name, fields[name], null];
@@ -168,14 +184,23 @@ export function bindFields(root, fields, { get, set, prefix = '', upload }) {
       const arr = (get(key) || []).map((x) => ({ ...x }));
       arr[part.i] = { ...arr[part.i], [part.sub]: parse(el, part.f) };
       set(key, arr);
+      for (const [sk, sf] of Object.entries(f.fields)) {
+        if (!sf.showIf) continue;
+        const box = root.querySelector(`[data-cond="${key}::${part.i}::${sk}"]`);
+        if (box) box.hidden = !isShown(sf, arr[part.i]);
+      }
     } else set(key, parse(el, f));
+    if (f.type === 'code' && !part) {
+      const v = cleanCode(f, el.value);
+      if (v !== el.value && (el.value.length > 30 || /[<>()'"\s;=]/.test(el.value))) el.value = v;
+    }
     const code = root.querySelector(`[data-color-code="${el.id}"]`);
     if (code) code.textContent = el.value;
     const c = root.querySelector(`[data-count="${el.id}"]`);
     if (c) { const n = el.value.length; c.textContent = `${n}/${c.dataset.max}`; c.classList.toggle('is-over', n > Number(c.dataset.max)); }
   };
   off.push(on(root, 'input', 'input[name], textarea[name]', onValue));
-  off.push(on(root, 'change', 'select[name], input[type="checkbox"][name], input[type="date"][name], input[type="color"][name]', onValue));
+  off.push(on(root, 'change', 'select[name], input[type="checkbox"][name], input[type="date"][name], input[type="datetime-local"][name], input[type="color"][name]', onValue));
 
   const tagsOf = (key) => fields[key].options.filter((o) => root.querySelector(`[data-tag-for="${key}"][data-tag="${CSS.escape(o)}"]`)?.getAttribute('aria-pressed') === 'true');
   off.push(on(root, 'click', '[data-tag]', (b) => {
@@ -194,7 +219,8 @@ export function bindFields(root, fields, { get, set, prefix = '', upload }) {
     set(key, arr);
     setHtml(root.querySelector(`[data-list="${key}"]`), listItems(key, fields[key], arr, prefix));
   };
-  off.push(on(root, 'click', '[data-list-add]', (b) => { const k = b.dataset.listAdd; redrawList(k, [...(get(k) || []), {}]); }));
+  const blankRow = (k) => Object.fromEntries(Object.entries(fields[k].fields).filter(([, sf]) => sf.default !== undefined).map(([sk, sf]) => [sk, structuredClone(sf.default)]));
+  off.push(on(root, 'click', '[data-list-add]', (b) => { const k = b.dataset.listAdd; redrawList(k, [...(get(k) || []), blankRow(k)]); }));
   off.push(on(root, 'click', '[data-list-del]', (b) => { const k = b.dataset.listDel; const a = [...(get(k) || [])]; a.splice(Number(b.dataset.i), 1); redrawList(k, a); }));
   off.push(on(root, 'click', '[data-list-move]', (b) => {
     const k = b.dataset.listMove; const i = Number(b.dataset.i); const j = i + Number(b.dataset.dir);
@@ -260,5 +286,41 @@ export function bindFields(root, fields, { get, set, prefix = '', upload }) {
     }
   }));
   off.push(on(root, 'click', '[data-img-del]', (b) => { set(b.dataset.imgDel, null); imgDraw(b.dataset.imgDel, null); }));
+  off.push(on(root, 'change', 'input[data-code]', (el) => {
+    const f = fields[el.name];
+    if (f) { const v = cleanCode(f, el.value); if (v !== el.value) el.value = v; }
+  }));
+
+  const secretDraw = (key, hint) => {
+    const box = root.querySelector(`[data-secret="${key}"]`);
+    if (!box) return;
+    const wrap = document.createElement('div');
+    setHtml(wrap, fieldHtml(key, fields[key], hint, { prefix }));
+    box.replaceWith(wrap.firstElementChild);
+  };
+  const secretRun = async (key, value) => {
+    if (!secret) return;
+    const state = root.querySelector(`[data-secret-state="${key}"]`);
+    if (state) { state.textContent = value ? 'Saving the key…' : 'Removing…'; state.classList.remove('err-text'); }
+    try {
+      const hint = await secret(key, value);
+      secretDraw(key, hint);
+      const next = root.querySelector(`[data-secret-state="${key}"]`);
+      if (next) next.textContent = value ? 'Key saved. It can be replaced but never shown again.' : 'Key removed.';
+    } catch (e) {
+      if (state) { state.textContent = e.message || 'The key did not save.'; state.classList.add('err-text'); }
+    }
+  };
+  off.push(on(root, 'click', '[data-secret-save]', (b) => {
+    const key = b.dataset.secretSave;
+    const input = root.querySelector(`[data-secret-in="${key}"]`);
+    const value = (input?.value || '').trim();
+    if (!value) { const st = root.querySelector(`[data-secret-state="${key}"]`); if (st) st.textContent = 'Paste the key first.'; return; }
+    secretRun(key, value);
+  }));
+  off.push(on(root, 'keydown', '[data-secret-in]', (el, ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); root.querySelector(`[data-secret-save="${el.dataset.secretIn}"]`)?.click(); }
+  }));
+  off.push(on(root, 'click', '[data-secret-del]', (b) => secretRun(b.dataset.secretDel, '')));
   return () => off.forEach((f) => f());
 }

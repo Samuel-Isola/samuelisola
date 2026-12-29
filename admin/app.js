@@ -5,19 +5,26 @@ import { toast, confirmBox } from './core/ui.js';
 import { bestContact } from '../shared/contact.js';
 import { PAGES, GROUPS, TABS, pageById } from './core/registry.js';
 import { createAccess, lockedView } from './core/access.js';
-import { createStore } from './data/store.js';
+import { createStore, cachedBrand } from './data/store.js';
+import { createSessionGuard, staleReason, EXPIRY_MESSAGE } from './core/session.js';
+import { sessionLimits } from '../shared/session.js';
 import { applyWallPhoto, getLook } from './core/prefs.js';
 import { plural } from './core/format.js';
 import { tierFor, TIER_LABEL } from '../shared/plans.js';
+import { registerWorker } from './core/install.js';
 
 const root = document.getElementById('root');
 const params = new URLSearchParams(location.search);
 const demo = kit.demo || params.has('demo') || !kit.firebase.projectId;
+const sessionId = demo ? 'demo' : kit.firebase.projectId;
+const NOTICE = 'kit:signedout';
+let guard = null;
 
 let backend, store, access;
 let current = { cleanup: null, handlers: {}, token: 0 };
 const pub = { building: null, failed: null, pending: null };
 
+registerWorker();
 boot().catch(showFatal);
 
 async function boot() {
@@ -33,13 +40,42 @@ async function boot() {
   let session = null;
   try { session = await backend.auth.restore(); }
   catch (e) { return showFatal(e); }
-  if (!session) return showSignIn();
+  if (session) {
+    const signedInAt = (session.claims?.auth_time || 0) * 1000;
+    const reason = staleReason(sessionId, cachedBrand() || {}, signedInAt)
+      || (signedInAt && Date.now() - signedInAt >= sessionLimits().maxMs ? 'max' : '');
+    if (reason) {
+      await backend.auth.signOut();
+      return showSignIn(EXPIRY_MESSAGE[reason](sessionLimits(cachedBrand() || {})));
+    }
+  }
+  if (!session) return showSignIn(takeNotice());
   await startApp(session);
 }
 
-async function showSignIn() {
+function takeNotice() {
+  try {
+    const n = sessionStorage.getItem(NOTICE) || '';
+    sessionStorage.removeItem(NOTICE);
+    return n;
+  } catch { return ''; }
+}
+
+async function showSignIn(notice = '') {
   const { renderSignIn } = await import('./pages/signin.js');
-  renderSignIn(root, { backend, kit, demo, done: startApp });
+  renderSignIn(root, { backend, kit, demo, done: startApp, notice });
+}
+
+async function endSession(reason) {
+  const message = EXPIRY_MESSAGE[reason]?.(sessionLimits(store.settings)) || '';
+  guard?.announceSignOut();
+  guard?.stop();
+  try { sessionStorage.setItem(NOTICE, message); } catch {}
+  try { if (current.guard) await current.guard(); } catch (e) { console.error(e); }
+  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+  await store.signOut();
+  location.hash = '';
+  location.reload();
 }
 
 async function startApp(session) {
@@ -48,8 +84,17 @@ async function startApp(session) {
   store = createStore(backend, kit);
   await store.start(session);
   access = createAccess(store);
+  if (access.isOwner && !store.paused) store.ensureStartingPoint().catch((e) => console.error(e));
   document.title = `Admin · ${store.settings.name}`;
   renderShell();
+  followSiteLook();
+  guard?.stop();
+  guard = createSessionGuard({
+    id: sessionId,
+    getSettings: () => store.settings,
+    getSignedInAt: () => (backend.auth.session?.claims?.auth_time || 0) * 1000,
+    onExpire: endSession,
+  });
   store.on((what) => {
     if (what === 'change') refreshPending();
     if (what === 'plan') { renderNav(); route(); }
@@ -61,6 +106,10 @@ async function startApp(session) {
   refreshPending.flush();
   resumePublish();
   refreshBadge();
+}
+
+function followSiteLook() {
+  import('./core/site-look.js').then((m) => m.syncSiteLook(store)).catch((e) => console.warn(e.message));
 }
 
 function showFatal(e) {
@@ -91,6 +140,7 @@ function renderShell() {
           <span class="brand-m hide-d" data-brand><span class="mono" data-brand-mono>${initials(name)}</span></span>
           <h1 class="top-title" data-title>Dashboard</h1>
           <div class="top-actions" data-actions></div>
+          <button type="button" class="icon-btn" data-act="find" aria-label="Find a page" title="Find a page (Ctrl K)">${icon('search')}</button>
         </header>
         <div class="pubbar" hidden role="region" aria-label="Publish"></div>
         <div class="view" id="view"></div>
@@ -99,6 +149,9 @@ function renderShell() {
     </div>`);
   renderNav();
   document.addEventListener('click', onAct);
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); shellActs.find(); }
+  });
 }
 
 function refreshBrand() {
@@ -112,9 +165,11 @@ function refreshBrand() {
 const initials = (s) => String(s).split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
 function renderNav() {
-  const groups = GROUPS.map(([g, label]) => {
+  const here = parseHash().id;
+  const groups = GROUPS.map(([g, label, opts]) => {
     const items = PAGES.filter((p) => p.group === g && !p.hidden && access.status(p) !== 'hidden');
     if (!items.length) return '';
+    if (opts?.folded) return html`<details class="nav-group nav-more" ${items.some((p) => p.id === here) ? 'open' : ''}><summary class="nav-head">${label} ${icon('down', 14)}</summary>${items.map(navLink)}</details>`;
     return html`<div class="nav-group">${label ? html`<span class="nav-head">${label}</span>` : ''}${items.map(navLink)}</div>`;
   });
   setHtml($('.nav-groups'), html`${groups}`);
@@ -140,8 +195,21 @@ async function refreshBadge() {
 }
 
 const shellActs = {
-  signout: async () => { await store.signOut(); location.hash = ''; location.reload(); },
+  signout: () => endSession('user'),
+  'signout-all': async () => {
+    if (!(await confirmBox({ title: 'Sign out on every device?', body: 'Every phone and computer signed in with your login, including this one, will need the password again.', ok: 'Sign out everywhere' }))) return;
+    await store.team('signoutAll');
+    await endSession('user');
+  },
   publish: () => startPublish(),
+  find: async () => {
+    const { openPalette } = await import('./core/palette.js');
+    await openPalette({ access, actions: [
+      ...(access.canPublish && pub.pending?.count ? [{ label: 'Publish changes', icon: 'rocket', words: 'go live put online', run: () => startPublish() }] : []),
+      { label: 'View the website', icon: 'external', words: 'open site live', run: () => window.open(store.settings.url, '_blank', 'noopener') },
+      { label: 'Sign out', icon: 'logout', words: 'log out leave', run: () => endSession('user') },
+    ] });
+  },
   'pub-dismiss': () => { pub.failed = null; renderPub(); },
   'stop-preview': () => {
     access.setViewAs('');
@@ -233,6 +301,8 @@ function demoNotice() {
 
 function markNav(def) {
   const id = def.parent || def.id;
+  const fold = $(`.nav-more [data-nav="${id}"]`)?.closest('details');
+  if (fold) fold.open = true;
   $$('[data-nav]').forEach((a) => (a.dataset.nav === id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const tab = TABS.some((t) => t.id === id) ? id : 'menu';
   $$('[data-tab]').forEach((a) => (a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
@@ -331,6 +401,7 @@ async function watchPublish(id) {
       toast('Publish stopped. Nothing changed on your site.', { tone: 'bad' });
     }
     store.clearCache();
+    followSiteLook();
     store.emit('published');
     refreshPending.flush();
     return;

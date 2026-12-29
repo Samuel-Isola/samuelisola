@@ -14,7 +14,7 @@ import { checkKeyword, keywordProblems, repeatWarnings, resolveHead } from '../s
 import { injectHead, pageKeyOf } from '../shared/head.js';
 import { resolveSettings, settingsDef } from '../shared/settings.js';
 import { sectionFields } from '../shared/content.js';
-import { photo, mainType, otherType, otherPage, goodEntry, goodPages as makePages, titleKey, imageKey, brokenEntry } from './_fixtures.js';
+import { photo, mainType, otherType, otherPage, goodEntry, goodPages as makePages, goodSite as makeSite, titleKey, imageKey, brokenEntry } from './_fixtures.js';
 
 const T = types[mainType];
 const tf = titleKey();
@@ -22,7 +22,8 @@ const imgKey = imageKey();
 const goodItem = (over = {}) => goodEntry(mainType, over);
 const goodPages = makePages();
 const pageWithRequired = Object.keys(pages).find((k) => sectionFields(pages[k]).some(({ field }) => field.required));
-const goodSite = { business: {}, contact: { main: 'whatsapp', whatsapp: '2348000000000' } };
+const goodSite = makeSite();
+const siteNeedsSomething = sectionFields(site).some(({ field }) => field.required);
 const goodSettings = { site: { name: 'Perfect Fit', url: 'https://perfectfit.ng' }, region: { language: 'en-NG', timezone: 'Africa/Lagos', currency: 'NGN' } };
 
 test('plans: missing fields fall back to the tier defaults', () => {
@@ -52,7 +53,8 @@ test('checks: a live entry needs its required fields and a described photo', () 
 test('checks: required page and site fields', () => {
   if (pageWithRequired) assert.ok(validateSections(pages[pageWithRequired], {}).length > 0);
   for (const k of Object.keys(pages)) assert.deepEqual(validateSections(pages[k], goodPages[k]), []);
-  assert.ok(validateSections(site, {}).some((p) => /main contact/i.test(p.message)));
+  if (site.sections.contact) assert.ok(validateSections(site, {}).some((p) => /main contact/i.test(p.message)));
+  else if (siteNeedsSomething) assert.ok(validateSections(site, {}).length > 0);
   assert.deepEqual(validateSections(site, goodSite), []);
 });
 
@@ -120,6 +122,7 @@ test('contact: the main channel comes first and links are built per channel', ()
   assert.equal(contactHref('email', c, { subject: 'Order' }), 'mailto:hi@shop.com?subject=Order');
   assert.equal(bestContact({ name: 'Sam', email: 'sam@x.com' }).channel, 'email');
   assert.equal(bestContact({ name: 'Sam' }), null);
+  if (!site.sections.contact) return;
   const needs = validateSections(site, { contact: { main: 'call', whatsapp: '2348012345678' } });
   assert.ok(needs.some((p) => /phone number/i.test(p.message)));
 });

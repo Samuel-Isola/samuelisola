@@ -71,7 +71,7 @@ export function tzOffset(ms, timeZone) {
 const pad = (n) => String(n).padStart(2, '0');
 
 export function toZonedInput(ms, timeZone) {
-  if (!ms) return '';
+  if (!ms || !Number.isFinite(new Date(ms).getTime())) return '';
   const p = wallParts(ms, timeZone);
   return `${p.y}-${pad(p.mo)}-${pad(p.d)}T${pad(p.h)}:${pad(p.mi)}`;
 }

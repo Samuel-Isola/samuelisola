@@ -1,6 +1,7 @@
 (function () {
   var KEY = 'kit:look:v1';
-  var DEFAULTS = { mode: 'auto', accent: '#2350C8', wall: 'none', dim: 0.45, frost: true, radius: 'soft', density: 'comfy', text: 'm' };
+  var SITE = 'kit:sitelook:v1';
+  var DEFAULTS = { mode: 'auto', accent: 'site', wall: 'none', dim: 0.45, frost: true, radius: 'soft', density: 'comfy', text: 'm' };
 
   function hexToRgb(hex) {
     var h = String(hex || '').replace('#', '');
@@ -37,9 +38,15 @@
     try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {}
   }
 
+  function siteLook() {
+    try { return JSON.parse(localStorage.getItem(SITE) || '{}') || {}; } catch (e) { return {}; }
+  }
+
   function apply(p) {
     var root = document.documentElement;
-    var acc = hexToRgb(p.accent);
+    var site = siteLook();
+    var following = p.accent === 'site';
+    var acc = hexToRgb(following ? site.accent : p.accent);
     var white = [255, 255, 255], black = [16, 16, 15];
     root.dataset.mode = p.mode;
     root.dataset.wall = p.wall;
@@ -53,12 +60,30 @@
     s.setProperty('--accent-ink-l', readableOn(acc, [243, 243, 240], [0, 0, 0]));
     s.setProperty('--accent-ink-d', readableOn(acc, [28, 28, 27], white));
     s.setProperty('--wall-dim', String(p.wall === 'none' ? 0 : p.dim));
+    if (following && /^[\w ,'"-]{1,200}$/.test(site.head || '')) s.setProperty('--font-site', site.head); else s.removeProperty('--font-site');
+    var font = document.getElementById('kit-site-font');
+    var href = following && /^https:\/\/fonts\.googleapis\.com\//.test(site.href || '') ? site.href : '';
+    if (font && font.getAttribute('href') !== href) { font.remove(); font = null; }
+    if (href && !font) {
+      font = document.createElement('link');
+      font.id = 'kit-site-font';
+      font.rel = 'stylesheet';
+      font.href = href;
+      document.head.appendChild(font);
+    }
     var meta = document.querySelector('meta[name="theme-color"]');
     if (!meta) { meta = document.createElement('meta'); meta.name = 'theme-color'; document.head.appendChild(meta); }
     var dark = p.mode === 'dark' || (p.mode === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
     meta.content = dark ? '#121211' : '#F3F3F0';
   }
 
-  window.KitLook = { KEY: KEY, DEFAULTS: DEFAULTS, load: load, save: save, apply: apply, contrast: function (a, b) { return contrast(hexToRgb(a), hexToRgb(b)); } };
+  window.KitLook = { KEY: KEY, SITE: SITE, site: siteLook, DEFAULTS: DEFAULTS, load: load, save: save, apply: apply, contrast: function (a, b) { return contrast(hexToRgb(a), hexToRgb(b)); } };
   apply(load());
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    window.__kitInstall = e;
+    window.dispatchEvent(new Event('kit:installable'));
+  });
+  window.addEventListener('appinstalled', function () { window.__kitInstall = null; });
 })();

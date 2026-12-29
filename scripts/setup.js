@@ -5,6 +5,9 @@ import { ensureUser, setClaims, loginLink } from '../server/auth-admin.js';
 import { buildRules, deploy } from './rules.js';
 import { resolveSettings, settingsSeed, projectSeed } from '../shared/settings.js';
 import { seoSeed } from '../shared/seo.js';
+import { fileURLToPath } from 'node:url';
+import { KIT_VERSION } from '../shared/version.js';
+import { loadMigrations } from './_migrate.js';
 
 const args = {};
 process.argv.slice(2).forEach((a, i, all) => { if (a.startsWith('--')) args[a.slice(2)] = all[i + 1]?.startsWith('--') ? true : all[i + 1] ?? true; });
@@ -24,6 +27,11 @@ try {
 } catch (e) {
   if (e.status === 404 || /database/i.test(e.detail || '')) throw new Error('Firestore is not created yet. Firebase console > Build > Firestore Database > Create database.');
   throw e;
+}
+if (!(await db.get('config/kit'))) {
+  const all = await loadMigrations(fileURLToPath(new URL('../migrations/', import.meta.url)));
+  await db.set('config/kit', { version: KIT_VERSION, migrated: all.map((m) => m.id), migratedAt: Date.now() });
+  say(`Kit version: ${KIT_VERSION}`);
 }
 if (!(await db.get('config/site'))) {
   await db.set('config/site', { business: {}, contact: { main: '' } });
@@ -47,13 +55,22 @@ if (!(await db.get('config/seo'))) {
 
 try {
   const { googleToken } = await import('../server/google.js');
-  const r = await fetch(`https://identitytoolkit.googleapis.com/admin/v2/projects/${projectId}/config?updateMask=signIn.email.enabled,signIn.email.passwordRequired`, {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${await googleToken(env)}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ signIn: { email: { enabled: true, passwordRequired: true } } }),
-  });
-  if (!r.ok) throw new Error(String(r.status));
+  const patch = async (mask, data) => {
+    const r = await fetch(`https://identitytoolkit.googleapis.com/admin/v2/projects/${projectId}/config?updateMask=${mask}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${await googleToken(env)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!r.ok) throw new Error(String(r.status));
+  };
+  await patch('signIn.email.enabled,signIn.email.passwordRequired', { signIn: { email: { enabled: true, passwordRequired: true } } });
   say('Sign-in: email and password is on.');
+  try {
+    await patch('emailPrivacyConfig.enableImprovedEmailPrivacy,client.permissions.disabledUserSignup', { emailPrivacyConfig: { enableImprovedEmailPrivacy: true }, client: { permissions: { disabledUserSignup: true } } });
+    say('Sign-in: strangers cannot create accounts, and the sign-in page does not reveal who has one.');
+  } catch {
+    say('Sign-in: in Firebase console > Authentication > Settings, turn off "Enable create (sign-up)" and turn on "Email enumeration protection".');
+  }
 } catch {
   say('Sign-in: switch on Email/Password in Firebase console > Authentication > Sign-in method.');
 }
@@ -61,7 +78,7 @@ try {
 const links = [];
 async function person(email, name, role) {
   email = String(email).trim().toLowerCase();
-  const uid = await ensureUser(env, email, name);
+  const uid = await ensureUser(env, email, name, { reset: async (id) => !(await db.get(`users/${id}`)) });
   if (role === 'super') {
     await setClaims(env, uid, { role: 'super', super: true });
     await db.set(`users/${uid}`, { name, email, role: 'super', hidden: true, active: false, createdAt: Date.now() });

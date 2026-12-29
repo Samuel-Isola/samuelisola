@@ -10,13 +10,15 @@ export function configureFormat({ language, timezone, currency } = {}) {
   if (currency) state.currency = currency;
 }
 
-export const fmt = () => ({ currency: state.currency, locale: state.locale });
+export const fmt = () => ({ currency: state.currency, locale: state.locale, timeZone: state.timezone });
 export const siteZone = () => state.timezone;
 export const money = (n) => formatMoney(n, fmt());
 export const moneySymbol = () => currencySymbol(state.currency, state.locale);
 
+const valid = (ms) => !!ms && Number.isFinite(new Date(ms).getTime());
+
 export function ago(ms) {
-  if (!ms) return 'never';
+  if (!valid(ms)) return 'never';
   const s = Math.round((Date.now() - ms) / 1000);
   if (s < 45) return 'just now';
   const m = Math.round(s / 60);
@@ -30,10 +32,10 @@ export function ago(ms) {
 }
 
 export const dateShort = (ms, tz = state.timezone) =>
-  ms ? new Date(ms).toLocaleDateString(state.locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: tz }) : '';
+  valid(ms) ? new Date(ms).toLocaleDateString(state.locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: tz }) : '';
 
 export const dateTime = (ms, tz = state.timezone) =>
-  ms ? new Date(ms).toLocaleString(state.locale, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: tz }) : '';
+  valid(ms) ? new Date(ms).toLocaleString(state.locale, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: tz }) : '';
 
 export const timeNow = (tz = state.timezone) =>
   new Date().toLocaleTimeString(state.locale, { hour: 'numeric', minute: '2-digit', timeZone: tz });
@@ -47,7 +49,7 @@ export const dayKey = (ms, tz = state.timezone) => zoneDay(ms, tz);
 
 export const num = (n) => Number(n || 0).toLocaleString(state.locale);
 
-export const toDateInput = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : '');
+export const toDateInput = (ms) => (valid(ms) ? new Date(ms).toISOString().slice(0, 10) : '');
 export const fromDateInput = (s) => (s ? Date.parse(`${s}T12:00:00Z`) : null);
 
 export const toSiteInput = (ms) => toZonedInput(ms, state.timezone || 'UTC');

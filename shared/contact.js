@@ -22,7 +22,7 @@ export function contactHref(channel, person = {}, { text = '', subject = '' } = 
     case 'sms': return `sms:+${digits(person.phone)}${text ? `?body=${enc(text)}` : ''}`;
     case 'email': {
       const q = [subject && `subject=${enc(subject)}`, text && `body=${enc(text)}`].filter(Boolean).join('&');
-      return `mailto:${person.email}${q ? `?${q}` : ''}`;
+      return `mailto:${enc(person.email).replace(/%40/g, '@')}${q ? `?${q}` : ''}`;
     }
     default: return '';
   }

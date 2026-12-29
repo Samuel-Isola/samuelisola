@@ -136,12 +136,14 @@ export default async function entries(page, ctx) {
   draw();
 
   const find = (id) => list.find((e) => e.id === id);
-  const canDelete = (e) => access.canPublish || e.status !== 'live';
+  const canDelete = (e) => access.canPublish || (['draft', 'ready'].includes(e.status) && !e.goLiveAt);
+  const canEdit = (e) => access.canPublish || !e.goLiveAt;
   const recountLive = async () => { state.live = (await Promise.all(allowed.map((t) => store.entries(t)))).flat().filter((e) => e.status === 'live').length; };
 
   async function setStatus(ids, status) {
     let targets = ids.map(find).filter(Boolean);
     let skipped = 0;
+    if (!access.canPublish) targets = targets.filter((e) => ['draft', 'ready'].includes(e.status) && !e.goLiveAt);
     if (status === 'live') {
       const ok = targets.filter((e) => !validateEntry(type, e).length);
       skipped = targets.length - ok.length;
@@ -165,7 +167,7 @@ export default async function entries(page, ctx) {
   async function del(items) {
     const blocked = items.filter((e) => !canDelete(e));
     items = items.filter(canDelete);
-    if (!items.length) return toast('Only the owner can delete live entries. Ask them, or hide it instead.', { tone: 'bad' });
+    if (!items.length) return toast('Only the owner can delete live, hidden or scheduled entries. Ask them.', { tone: 'bad' });
     const one = items.length === 1;
     const ok = await confirmBox({
       title: one ? `Delete ${entryTitle(type, items[0])}?` : `Delete ${plural(items.length, type.one)}?`,
@@ -183,9 +185,9 @@ export default async function entries(page, ctx) {
   async function rowActions(e) {
     const actions = [];
     if (access.canPublish && e.status !== 'live') actions.push({ label: 'Make live', icon: 'rocket', sub: 'Goes on the site at the next publish', run: () => setStatus([e.id], 'live') });
-    if (e.status !== 'ready' && e.status !== 'live') actions.push({ label: 'Mark ready', icon: 'check', sub: access.canPublish ? '' : 'Tells the owner it can go live', run: () => setStatus([e.id], 'ready') });
+    if (access.canPublish ? e.status !== 'ready' && e.status !== 'live' : e.status === 'draft' && !e.goLiveAt) actions.push({ label: 'Mark ready', icon: 'check', sub: access.canPublish ? '' : 'Tells the owner it can go live', run: () => setStatus([e.id], 'ready') });
     if (access.canPublish && e.status === 'live') actions.push({ label: 'Hide from the site', icon: 'eyeOff', run: () => setStatus([e.id], 'hidden') });
-    if (hasSold) actions.push({ label: e[hasSold] ? 'Back in stock' : 'Mark sold out', icon: 'tag', run: async () => { await store.saveEntry(typeKey, e.id, { [hasSold]: !e[hasSold] }, { ...e }); draw(); toast(e[hasSold] ? 'Marked sold out.' : 'Back in stock.'); } });
+    if (hasSold && canEdit(e)) actions.push({ label: e[hasSold] ? 'Back in stock' : 'Mark sold out', icon: 'tag', run: async () => { await store.saveEntry(typeKey, e.id, { [hasSold]: !e[hasSold] }, { ...e }); draw(); toast(e[hasSold] ? 'Marked sold out.' : 'Back in stock.'); } });
     actions.push({ label: 'Duplicate', icon: 'copyPlus', run: async () => { const id = await store.duplicate(typeKey, e); toast('Copy made as a draft.', { action: { label: 'Edit the copy', run: () => ctx.nav(`#/edit/${typeKey}/${id}`) } }); draw(); } });
     actions.push({ label: 'Move to top', icon: 'up', run: async () => { await store.reorder(typeKey, [e.id, ...list.filter((x) => x.id !== e.id).map((x) => x.id)]); draw(); toast('Moved to the top.'); } });
     if (canDelete(e)) actions.push({ label: 'Delete', icon: 'trash', danger: true, run: () => del([e]) });
@@ -233,7 +235,7 @@ export default async function entries(page, ctx) {
     mode: (b) => { state.mode = b.dataset.mode; state.sel.clear(); draw(); },
     'sel-all': () => { const rows = visible(); const all = rows.every((e) => state.sel.has(e.id)); rows.forEach((e) => (all ? state.sel.delete(e.id) : state.sel.add(e.id))); drawBar(); drawList(); },
     bulk: (b) => setStatus([...state.sel], b.dataset.status),
-    'bulk-sold': async () => { await store.bulk(typeKey, [...state.sel], { [hasSold]: true }); state.sel.clear(); draw(); toast('Marked sold out.'); },
+    'bulk-sold': async () => { await store.bulk(typeKey, [...state.sel].map(find).filter((e) => e && canEdit(e)).map((e) => e.id), { [hasSold]: true }); state.sel.clear(); draw(); toast('Marked sold out.'); },
     'bulk-delete': () => del([...state.sel].map(find).filter(Boolean)),
     move: async (b) => {
       const ids = list.map((e) => e.id);
@@ -281,7 +283,7 @@ export default async function entries(page, ctx) {
     if (ok !== true) return;
     const r = await store.importRows(typeKey, parsed.map((p) => { const { id, ...rest } = p; return updates && id && list.some((e) => e.id === id) ? { id, ...rest } : rest; }));
     ctx.nav(`#/entries/${typeKey}?t=${Date.now()}`);
-    toast(`Imported: ${r.created} new, ${r.updated} updated.`);
+    toast(`Imported: ${r.created} new, ${r.updated} updated.${r.held ? ` ${r.held} scheduled left as they were.` : ''}`);
   }
 
   return () => { cancel(); offs.forEach((f) => f()); };

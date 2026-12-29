@@ -2,176 +2,124 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    function me() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function fresh() { return signedIn() && request.time.toMillis() < (request.auth.token.get('auth_time', 0) + 43200) * 1000; }
+    function notSignedOut() { return !exists(me()) || request.auth.token.get('auth_time', 0) * 1000 >= get(me()).data.get('signedOutAt', 0) - 1000; }
+    function switchedOn() { return !exists(me()) || get(me()).data.get('active', true) == true; }
     function role() { return signedIn() ? request.auth.token.get('role', '') : ''; }
-    function isSuper() { return signedIn() && request.auth.token.get('super', false) == true; }
-    function isOwner() { return role() == 'owner' || isSuper(); }
-    function isStaff() { return role() in ['owner', 'editor'] || isSuper(); }
+    function isSuper() { return fresh() && request.auth.token.get('super', false) == true && notSignedOut(); }
+    function isOwner() { return (role() == 'owner' && fresh() && notSignedOut() && switchedOn()) || isSuper(); }
+    function isStaff() { return (role() in ['owner', 'editor'] && fresh() && notSignedOut() && switchedOn()) || isSuper(); }
     function plan() { return get(/databases/$(database)/documents/config/plan).data; }
-    function has(f) { return isSuper() || plan().features.get(f, false) == true; }
+    function tierRank() { return plan().get('tier', 'starter') == 'pro' ? 2 : (plan().get('tier', 'starter') == 'growth' ? 1 : 0); }
+    function has(f) { return isSuper() || plan().get('features', {}).get(f, tierRank() >= {'entries': 0, 'pages': 0, 'site': 0, 'seo': 0, 'photoPrep': 0, 'csv': 0, 'team': 0, 'tracking': 0, 'directPublish': 0, 'allTypes': 1, 'media': 1, 'inbox': 1, 'crm': 1, 'insights': 1, 'design': 1, 'seasons': 1, 'popups': 1, 'forms': 1, 'advanced': 2, 'experiments': 2, 'history': 2, 'activity': 2, 'schedule': 2}.get(f, 2)) == true; }
     function paused() { return !isSuper() && plan().get('maintenance', {}).get('on', false) == true; }
     function canWrite() { return isStaff() && !paused(); }
     function canPublish() { return isOwner() || (role() == 'editor' && request.auth.token.get('publish', false) == true && has('directPublish')); }
-    function stamped() { return request.resource.data.get('updatedBy', '') == request.auth.uid && request.resource.data.get('updatedAt', 0) is int; }
+    function stamped() { return request.resource.data.get('updatedBy', '') == request.auth.uid && request.resource.data.get('updatedAt', 0) is int && mine(request.resource.data.get('updatedByName', '')); }
     function statusOk() {
       let s = request.resource.data.get('status', 'draft');
-      return canPublish() || s in ['draft', 'ready'] || (resource != null && s == resource.data.get('status', 'draft'));
+      return canPublish() || (resource == null ? s in ['draft', 'ready']
+        : (s == resource.data.get('status', 'draft') || (s in ['draft', 'ready'] && resource.data.get('status', 'draft') in ['draft', 'ready'])));
     }
+    function scheduleOk() {
+      return canPublish() || (resource == null ? request.resource.data.get('goLiveAt', null) == null
+        : (resource.data.get('goLiveAt', null) == null ? request.resource.data.get('goLiveAt', null) == null
+          : request.resource.data.diff(resource.data).affectedKeys().hasOnly(['order', 'updatedAt', 'updatedBy', 'updatedByName'])));
+    }
+    function removable() {
+      return canPublish() || (resource.data.get('status', 'draft') in ['draft', 'ready'] && resource.data.get('goLiveAt', null) == null);
+    }
+    function mine(name) { return !exists(me()) || get(me()).data.get('name', '') == '' || name == get(me()).data.get('name', ''); }
 
-    function valid_projects(d) {
-      return d.keys().hasOnly(['name', 'tag', 'kind', 'typeLine', 'lead', 'images', 'brief', 'did', 'pull', 'shots', 'shotCaptions', 'conversion', 'mPerf', 'mAccess', 'mBest', 'mSeo', 'dPerf', 'dAccess', 'dBest', 'dSeo', 'mNote', 'dNote', 'problem', 'built', 'sofar', 'slug', 'shortName', 'trackId', 'description', 'role', 'liveUrl', 'status', 'order', 'imageIds', 'goLiveAt', 'createdAt', 'updatedAt', 'updatedBy', 'updatedByName'])
+    function valid_items(d) {
+      return d.keys().hasOnly(['name', 'price', 'sizes', 'category', 'fabric', 'description', 'images', 'soldOut', 'status', 'order', 'imageIds', 'goLiveAt', 'createdAt', 'updatedAt', 'updatedBy', 'updatedByName'])
         && d.get('status', 'draft') in ['draft', 'ready', 'live', 'hidden']
         && (!('order' in d) || d.order is number)
         && (!('imageIds' in d) || (d.imageIds is list && d.imageIds.size() <= 60))
         && (!('goLiveAt' in d) || d.goLiveAt == null || d.goLiveAt is int)
         && (!('name' in d) || (d.name is string && d.name.size() <= 140))
-        && (!('tag' in d) || (d.tag is string && d.tag.size() <= 100))
-        && (!('kind' in d) || (d.kind is string && d.kind.size() <= 140))
-        && (!('typeLine' in d) || (d.typeLine is string && d.typeLine.size() <= 140))
-        && (!('lead' in d) || (d.lead is string && d.lead.size() <= 500))
-        && (!('images' in d) || (d.images is list && d.images.size() <= 1))
-        && (!('brief' in d) || (d.brief is string && d.brief.size() <= 3220))
-        && (!('did' in d) || (d.did is string && d.did.size() <= 4820))
-        && (!('pull' in d) || (d.pull is string && d.pull.size() <= 260))
-        && (!('shots' in d) || (d.shots is list && d.shots.size() <= 4))
-        && (!('shotCaptions' in d) || (d.shotCaptions is string && d.shotCaptions.size() <= 620))
-        && (!('conversion' in d) || (d.conversion is string && d.conversion.size() <= 1220))
-        && (!('mPerf' in d) || (d.mPerf == null || d.mPerf is number))
-        && (!('mAccess' in d) || (d.mAccess == null || d.mAccess is number))
-        && (!('mBest' in d) || (d.mBest == null || d.mBest is number))
-        && (!('mSeo' in d) || (d.mSeo == null || d.mSeo is number))
-        && (!('dPerf' in d) || (d.dPerf == null || d.dPerf is number))
-        && (!('dAccess' in d) || (d.dAccess == null || d.dAccess is number))
-        && (!('dBest' in d) || (d.dBest == null || d.dBest is number))
-        && (!('dSeo' in d) || (d.dSeo == null || d.dSeo is number))
-        && (!('mNote' in d) || (d.mNote is string && d.mNote.size() <= 340))
-        && (!('dNote' in d) || (d.dNote is string && d.dNote.size() <= 340))
-        && (!('problem' in d) || (d.problem is string && d.problem.size() <= 340))
-        && (!('built' in d) || (d.built is string && d.built.size() <= 500))
-        && (!('sofar' in d) || (d.sofar is string && d.sofar.size() <= 420))
-        && (!('slug' in d) || (d.slug is string && d.slug.size() <= 140))
-        && (!('shortName' in d) || (d.shortName is string && d.shortName.size() <= 100))
-        && (!('trackId' in d) || (d.trackId is string && d.trackId.size() <= 80))
-        && (!('description' in d) || (d.description is string && d.description.size() <= 380))
-        && (!('role' in d) || (d.role is string && d.role.size() <= 100))
-        && (!('liveUrl' in d) || (d.liveUrl is string && d.liveUrl.size() <= 300));
+        && (!('price' in d) || (d.price == null || d.price is number))
+        && (!('sizes' in d) || (d.sizes is list && d.sizes.size() <= 5 && d.sizes.toSet().difference(['S', 'M', 'L', 'XL', 'XXL'].toSet()).size() == 0))
+        && (!('category' in d) || (d.category == null || d.category == '' || d.category in ['Women', 'Men', 'Unisex']))
+        && (!('fabric' in d) || (d.fabric is string && d.fabric.size() <= 100))
+        && (!('description' in d) || (d.description is string && d.description.size() <= 620))
+        && (!('images' in d) || (d.images is list && d.images.size() <= 6 && (d.images.size() <= 0 || (d.images[0] is map && d.images[0].get('id', '') is string && d.images[0].get('alt', '') is string && d.images[0].get('alt', '').size() <= 300)) && (d.images.size() <= 1 || (d.images[1] is map && d.images[1].get('id', '') is string && d.images[1].get('alt', '') is string && d.images[1].get('alt', '').size() <= 300)) && (d.images.size() <= 2 || (d.images[2] is map && d.images[2].get('id', '') is string && d.images[2].get('alt', '') is string && d.images[2].get('alt', '').size() <= 300)) && (d.images.size() <= 3 || (d.images[3] is map && d.images[3].get('id', '') is string && d.images[3].get('alt', '') is string && d.images[3].get('alt', '').size() <= 300)) && (d.images.size() <= 4 || (d.images[4] is map && d.images[4].get('id', '') is string && d.images[4].get('alt', '') is string && d.images[4].get('alt', '').size() <= 300)) && (d.images.size() <= 5 || (d.images[5] is map && d.images[5].get('id', '') is string && d.images[5].get('alt', '') is string && d.images[5].get('alt', '').size() <= 300))))
+        && (!('soldOut' in d) || d.soldOut is bool);
     }
-    match /projects/{id} {
+    match /items/{id} {
       allow read: if isStaff();
-      allow create: if canWrite() && true && stamped() && statusOk() && valid_projects(request.resource.data);
-      allow update: if canWrite() && true && stamped() && statusOk() && valid_projects(request.resource.data);
-      allow delete: if canWrite() && (canPublish() || resource.data.get('status', 'draft') != 'live');
+      allow create: if canWrite() && true && stamped() && statusOk() && scheduleOk() && valid_items(request.resource.data);
+      allow update: if canWrite() && true && stamped() && statusOk() && scheduleOk() && valid_items(request.resource.data);
+      allow delete: if canWrite() && removable();
     }
 
-    function valid_notes(d) {
-      return d.keys().hasOnly(['title', 'summary', 'minutes', 'images', 'lead', 'body', 'byHand', 'slug', 'trackId', 'description', 'status', 'order', 'imageIds', 'goLiveAt', 'createdAt', 'updatedAt', 'updatedBy', 'updatedByName'])
+    function valid_lookbook(d) {
+      return d.keys().hasOnly(['title', 'caption', 'images', 'link', 'status', 'order', 'imageIds', 'goLiveAt', 'createdAt', 'updatedAt', 'updatedBy', 'updatedByName'])
         && d.get('status', 'draft') in ['draft', 'ready', 'live', 'hidden']
         && (!('order' in d) || d.order is number)
         && (!('imageIds' in d) || (d.imageIds is list && d.imageIds.size() <= 60))
         && (!('goLiveAt' in d) || d.goLiveAt == null || d.goLiveAt is int)
-        && (!('title' in d) || (d.title is string && d.title.size() <= 240))
-        && (!('summary' in d) || (d.summary is string && d.summary.size() <= 420))
-        && (!('minutes' in d) || (d.minutes == null || d.minutes is number))
-        && (!('images' in d) || (d.images is list && d.images.size() <= 1))
-        && (!('lead' in d) || (d.lead is string && d.lead.size() <= 660))
-        && (!('body' in d) || (d.body is string && d.body.size() <= 28020))
-        && (!('byHand' in d) || d.byHand is bool)
-        && (!('slug' in d) || (d.slug is string && d.slug.size() <= 140))
-        && (!('trackId' in d) || (d.trackId is string && d.trackId.size() <= 80))
-        && (!('description' in d) || (d.description is string && d.description.size() <= 380));
+        && (!('title' in d) || (d.title is string && d.title.size() <= 120))
+        && (!('caption' in d) || (d.caption is string && d.caption.size() <= 420))
+        && (!('images' in d) || (d.images is list && d.images.size() <= 4 && (d.images.size() <= 0 || (d.images[0] is map && d.images[0].get('id', '') is string && d.images[0].get('alt', '') is string && d.images[0].get('alt', '').size() <= 300)) && (d.images.size() <= 1 || (d.images[1] is map && d.images[1].get('id', '') is string && d.images[1].get('alt', '') is string && d.images[1].get('alt', '').size() <= 300)) && (d.images.size() <= 2 || (d.images[2] is map && d.images[2].get('id', '') is string && d.images[2].get('alt', '') is string && d.images[2].get('alt', '').size() <= 300)) && (d.images.size() <= 3 || (d.images[3] is map && d.images[3].get('id', '') is string && d.images[3].get('alt', '') is string && d.images[3].get('alt', '').size() <= 300))))
+        && (!('link' in d) || (d.link is string && d.link.size() <= 300));
     }
-    match /notes/{id} {
+    match /lookbook/{id} {
       allow read: if isStaff();
-      allow create: if canWrite() && has('allTypes') && stamped() && statusOk() && valid_notes(request.resource.data);
-      allow update: if canWrite() && has('allTypes') && stamped() && statusOk() && valid_notes(request.resource.data);
-      allow delete: if canWrite() && (canPublish() || resource.data.get('status', 'draft') != 'live');
-    }
-
-    function valid_reviews(d) {
-      return d.keys().hasOnly(['name', 'source', 'stars', 'quote', 'short', 'status', 'order', 'imageIds', 'goLiveAt', 'createdAt', 'updatedAt', 'updatedBy', 'updatedByName'])
-        && d.get('status', 'draft') in ['draft', 'ready', 'live', 'hidden']
-        && (!('order' in d) || d.order is number)
-        && (!('imageIds' in d) || (d.imageIds is list && d.imageIds.size() <= 60))
-        && (!('goLiveAt' in d) || d.goLiveAt == null || d.goLiveAt is int)
-        && (!('name' in d) || (d.name is string && d.name.size() <= 140))
-        && (!('source' in d) || (d.source is string && d.source.size() <= 100))
-        && (!('stars' in d) || (d.stars == null || d.stars == '' || d.stars in ['5', '4', '3']))
-        && (!('quote' in d) || (d.quote is string && d.quote.size() <= 1020))
-        && (!('short' in d) || (d.short is string && d.short.size() <= 300));
-    }
-    match /reviews/{id} {
-      allow read: if isStaff();
-      allow create: if canWrite() && has('allTypes') && stamped() && statusOk() && valid_reviews(request.resource.data);
-      allow update: if canWrite() && has('allTypes') && stamped() && statusOk() && valid_reviews(request.resource.data);
-      allow delete: if canWrite() && (canPublish() || resource.data.get('status', 'draft') != 'live');
+      allow create: if canWrite() && has('allTypes') && stamped() && statusOk() && scheduleOk() && valid_lookbook(request.resource.data);
+      allow update: if canWrite() && has('allTypes') && stamped() && statusOk() && scheduleOk() && valid_lookbook(request.resource.data);
+      allow delete: if canWrite() && removable();
     }
 
     function validPage_home(d) {
-      return d.keys().hasOnly(['hero', 'problem', 'how', 'work', 'notes', 'about', 'faq', 'audit', '_live', 'updatedAt', 'updatedBy', 'updatedByName'])
-        && (!('hero' in d) || (d.hero is map && d.hero.keys().hasOnly(['eyebrow', 'title', 'lead', 'bullets', 'button', 'reassure'])
-          && (!('eyebrow' in d.hero) || (d.hero.eyebrow is string && d.hero.eyebrow.size() <= 180))
-          && (!('title' in d.hero) || (d.hero.title is string && d.hero.title.size() <= 220))
-          && (!('lead' in d.hero) || (d.hero.lead is string && d.hero.lead.size() <= 500))
-          && (!('bullets' in d.hero) || (d.hero.bullets is list && d.hero.bullets.size() <= 4))
-          && (!('button' in d.hero) || (d.hero.button is string && d.hero.button.size() <= 80))
-          && (!('reassure' in d.hero) || (d.hero.reassure is string && d.hero.reassure.size() <= 180))))
-        && (!('problem' in d) || (d.problem is map && d.problem.keys().hasOnly(['title', 'lead', 'cards', 'linkLabel'])
-          && (!('title' in d.problem) || (d.problem.title is string && d.problem.title.size() <= 300))
-          && (!('lead' in d.problem) || (d.problem.lead is string && d.problem.lead.size() <= 420))
-          && (!('cards' in d.problem) || (d.problem.cards is list && d.problem.cards.size() <= 4))
-          && (!('linkLabel' in d.problem) || (d.problem.linkLabel is string && d.problem.linkLabel.size() <= 140))))
-        && (!('how' in d) || (d.how is map && d.how.keys().hasOnly(['title', 'lead', 'steps', 'pull'])
-          && (!('title' in d.how) || (d.how.title is string && d.how.title.size() <= 180))
-          && (!('lead' in d.how) || (d.how.lead is string && d.how.lead.size() <= 500))
-          && (!('steps' in d.how) || (d.how.steps is list && d.how.steps.size() <= 4))
-          && (!('pull' in d.how) || (d.how.pull is string && d.how.pull.size() <= 260))))
-        && (!('work' in d) || (d.work is map && d.work.keys().hasOnly(['title', 'lead', 'ctaTitle', 'ctaText'])
-          && (!('title' in d.work) || (d.work.title is string && d.work.title.size() <= 260))
-          && (!('lead' in d.work) || (d.work.lead is string && d.work.lead.size() <= 460))
-          && (!('ctaTitle' in d.work) || (d.work.ctaTitle is string && d.work.ctaTitle.size() <= 200))
-          && (!('ctaText' in d.work) || (d.work.ctaText is string && d.work.ctaText.size() <= 200))))
-        && (!('notes' in d) || (d.notes is map && d.notes.keys().hasOnly(['title'])
-          && (!('title' in d.notes) || (d.notes.title is string && d.notes.title.size() <= 220))))
-        && (!('about' in d) || (d.about is map && d.about.keys().hasOnly(['title', 'first', 'second'])
-          && (!('title' in d.about) || (d.about.title is string && d.about.title.size() <= 100))
-          && (!('first' in d.about) || (d.about.first is string && d.about.first.size() <= 860))
-          && (!('second' in d.about) || (d.about.second is string && d.about.second.size() <= 660))))
-        && (!('faq' in d) || (d.faq is map && d.faq.keys().hasOnly(['title', 'items'])
-          && (!('title' in d.faq) || (d.faq.title is string && d.faq.title.size() <= 140))
-          && (!('items' in d.faq) || (d.faq.items is list && d.faq.items.size() <= 12))))
-        && (!('audit' in d) || (d.audit is map && d.audit.keys().hasOnly(['title', 'lead', 'checks', 'hint', 'whatsappText'])
-          && (!('title' in d.audit) || (d.audit.title is string && d.audit.title.size() <= 220))
-          && (!('lead' in d.audit) || (d.audit.lead is string && d.audit.lead.size() <= 420))
-          && (!('checks' in d.audit) || (d.audit.checks is list && d.audit.checks.size() <= 6))
-          && (!('hint' in d.audit) || (d.audit.hint is string && d.audit.hint.size() <= 300))
-          && (!('whatsappText' in d.audit) || (d.audit.whatsappText is string && d.audit.whatsappText.size() <= 340))));
+      return d.keys().hasOnly(['hero', 'bulk', '_live', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && (!('hero' in d) || (d.hero is map && d.hero.keys().hasOnly(['headline', 'sub', 'button'])
+          && (!('headline' in d.hero) || (d.hero.headline is string && d.hero.headline.size() <= 140))
+          && (!('sub' in d.hero) || (d.hero.sub is string && d.hero.sub.size() <= 300))
+          && (!('button' in d.hero) || (d.hero.button is string && d.hero.button.size() <= 68))))
+        && (!('bulk' in d) || (d.bulk is map && d.bulk.keys().hasOnly(['title', 'body'])
+          && (!('title' in d.bulk) || (d.bulk.title is string && d.bulk.title.size() <= 120))
+          && (!('body' in d.bulk) || (d.bulk.body is string && d.bulk.body.size() <= 420))));
     }
-    function validPage_notes(d) {
-      return d.keys().hasOnly(['top', '_live', 'updatedAt', 'updatedBy', 'updatedByName'])
-        && (!('top' in d) || (d.top is map && d.top.keys().hasOnly(['title', 'lead'])
-          && (!('title' in d.top) || (d.top.title is string && d.top.title.size() <= 180))
-          && (!('lead' in d.top) || (d.top.lead is string && d.top.lead.size() <= 540))));
+    function validPage_delivery(d) {
+      return d.keys().hasOnly(['notes', '_live', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && (!('notes' in d) || (d.notes is map && d.notes.keys().hasOnly(['delivery', 'exchange'])
+          && (!('delivery' in d.notes) || (d.notes.delivery is string && d.notes.delivery.size() <= 620))
+          && (!('exchange' in d.notes) || (d.notes.exchange is string && d.notes.exchange.size() <= 620))));
+    }
+    function validPage_faq(d) {
+      return d.keys().hasOnly(['list', '_live', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && (!('list' in d) || (d.list is map && d.list.keys().hasOnly(['items'])
+          && (!('items' in d.list) || (d.list.items is list && d.list.items.size() <= 12))));
     }
     match /pages/{key} {
       allow read: if isStaff();
       allow create, update: if canWrite() && stamped()
         && !request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys().hasAny(['_live'])
         && ((key == 'home' && validPage_home(request.resource.data))
-          || (key == 'notes' && validPage_notes(request.resource.data)));
+          || (key == 'delivery' && validPage_delivery(request.resource.data))
+          || (key == 'faq' && validPage_faq(request.resource.data)));
     }
 
     function validSite(d) {
-      return d.keys().hasOnly(['business', 'contact', 'social', 'forms', 'care', 'updatedAt', 'updatedBy', 'updatedByName'])
-        && (!('business' in d) || (d.business is map && d.business.keys().hasOnly(['location'])
-          && (!('location' in d.business) || (d.business.location is string && d.business.location.size() <= 180))))
+      return d.keys().hasOnly(['business', 'contact', 'announcement', 'social', 'forms', 'care', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && (!('business' in d) || (d.business is map && d.business.keys().hasOnly(['address', 'hours'])
+          && (!('address' in d.business) || (d.business.address is string && d.business.address.size() <= 260))
+          && (!('hours' in d.business) || (d.business.hours is string && d.business.hours.size() <= 140))))
         && (!('contact' in d) || (d.contact is map && d.contact.keys().hasOnly(['main', 'whatsapp', 'phone', 'email'])
           && (!('main' in d.contact) || (d.contact.main == null || d.contact.main == '' || d.contact.main in ['whatsapp', 'call', 'sms', 'email']))
           && (!('whatsapp' in d.contact) || (d.contact.whatsapp is string && d.contact.whatsapp.size() <= 300))
           && (!('phone' in d.contact) || (d.contact.phone is string && d.contact.phone.size() <= 300))
           && (!('email' in d.contact) || (d.contact.email is string && d.contact.email.size() <= 300))))
-        && (!('social' in d) || (d.social is map && d.social.keys().hasOnly(['x', 'instagram', 'linkedin'])
-          && (!('x' in d.social) || (d.social.x is string && d.social.x.size() <= 300))
+        && (!('announcement' in d) || (d.announcement is map && d.announcement.keys().hasOnly(['on', 'text', 'until'])
+          && (!('on' in d.announcement) || d.announcement.on is bool)
+          && (!('text' in d.announcement) || (d.announcement.text is string && d.announcement.text.size() <= 180))
+          && (!('until' in d.announcement) || (d.announcement.until == null || d.announcement.until is int))))
+        && (!('social' in d) || (d.social is map && d.social.keys().hasOnly(['instagram', 'tiktok', 'facebook'])
           && (!('instagram' in d.social) || (d.social.instagram is string && d.social.instagram.size() <= 300))
-          && (!('linkedin' in d.social) || (d.social.linkedin is string && d.social.linkedin.size() <= 300))))
+          && (!('tiktok' in d.social) || (d.social.tiktok is string && d.social.tiktok.size() <= 300))
+          && (!('facebook' in d.social) || (d.social.facebook is string && d.social.facebook.size() <= 300))))
         && (!('forms' in d) || (d.forms is map && d.forms.keys().hasOnly(['formsUrl'])
           && (!('formsUrl' in d.forms) || (d.forms.formsUrl is string && d.forms.formsUrl.size() <= 300))))
         && (!('care' in d) || (d.care is map && d.care.keys().hasOnly(['hiddenUntil', 'never'])));
@@ -181,7 +129,7 @@ service cloud.firestore {
       allow create, update: if isOwner() && !paused() && validSite(request.resource.data);
     }
     function validSettings(d) {
-      return d.keys().hasOnly(['site', 'region', 'updatedAt', 'updatedBy', 'updatedByName'])
+      return d.keys().hasOnly(['site', 'region', 'security', 'updatedAt', 'updatedBy', 'updatedByName'])
         && (!('site' in d) || (d.site is map && d.site.keys().hasOnly(['name', 'url', 'brandColor'])
           && (!('name' in d.site) || (d.site.name is string && d.site.name.size() <= 100))
           && (!('url' in d.site) || (d.site.url is string && d.site.url.size() <= 300))
@@ -189,7 +137,9 @@ service cloud.firestore {
         && (!('region' in d) || (d.region is map && d.region.keys().hasOnly(['language', 'timezone', 'currency'])
           && (!('language' in d.region) || (d.region.language is string && d.region.language.size() <= 35 && d.region.language.matches('^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$')))
           && (!('timezone' in d.region) || (d.region.timezone is string && d.region.timezone.size() <= 64 && d.region.timezone.matches('^[A-Za-z0-9_+/-]+$')))
-          && (!('currency' in d.region) || (d.region.currency is string && d.region.currency.matches('^[A-Z]{3}$')))));
+          && (!('currency' in d.region) || (d.region.currency is string && d.region.currency.matches('^[A-Z]{3}$')))))
+        && (!('security' in d) || (d.security is map && d.security.keys().hasOnly(['idleMinutes'])
+          && (!('idleMinutes' in d.security) || (d.security.idleMinutes == null || d.security.idleMinutes == '' || d.security.idleMinutes in ['5', '10', '15', '20', '30', '45', '60']))));
     }
     match /config/settings {
       allow read: if isStaff();
@@ -225,32 +175,149 @@ service cloud.firestore {
     }
 
     function validSeo(d) {
-      return d.keys().hasOnly(['site', 'images', 'p_home', 'p_notes', 'updatedAt', 'updatedBy', 'updatedByName'])
+      return d.keys().hasOnly(['site', 'images', 'p_home', 'p_delivery', 'p_faq', 'updatedAt', 'updatedBy', 'updatedByName'])
         && (!('site' in d) || (d.site is map && d.site.keys().hasOnly(['title', 'description', 'sameEverywhere', 'keywords'])
           && (!('title' in d.site) || (d.site.title is string && d.site.title.size() <= 140))
           && (!('description' in d.site) || (d.site.description is string && d.site.description.size() <= 340))
           && (!('sameEverywhere' in d.site) || d.site.sameEverywhere is bool)
           && (!('keywords' in d.site) || (d.site.keywords is list && d.site.keywords.size() <= 10))))
         && (!('images' in d) || (d.images is map && d.images.keys().hasOnly(['favicon', 'share'])
-          && (!('favicon' in d.images) || (d.images.favicon == null || (d.images.favicon is map && d.images.favicon.keys().hasOnly(['id', 'w', 'h', 'alt', 'focus', 'src']) && d.images.favicon.id is string && d.images.favicon.id.size() <= 300)))
-          && (!('share' in d.images) || (d.images.share == null || (d.images.share is map && d.images.share.keys().hasOnly(['id', 'w', 'h', 'alt', 'focus', 'src']) && d.images.share.id is string && d.images.share.id.size() <= 300)))))
+          && (!('favicon' in d.images) || (d.images.favicon == null || (d.images.favicon is map && d.images.favicon.keys().hasOnly(['id', 'w', 'h', 'alt', 'focus', 'src', 'srcset']) && (!('id' in d.images.favicon) || (d.images.favicon.id is string && d.images.favicon.id.size() <= 300)))))
+          && (!('share' in d.images) || (d.images.share == null || (d.images.share is map && d.images.share.keys().hasOnly(['id', 'w', 'h', 'alt', 'focus', 'src', 'srcset']) && (!('id' in d.images.share) || (d.images.share.id is string && d.images.share.id.size() <= 300)))))))
         && (!('p_home' in d) || (d.p_home is map && d.p_home.keys().hasOnly(['title', 'description', 'share'])
           && (!('title' in d.p_home) || (d.p_home.title is string && d.p_home.title.size() <= 140))
           && (!('description' in d.p_home) || (d.p_home.description is string && d.p_home.description.size() <= 340))
-          && (!('share' in d.p_home) || (d.p_home.share == null || (d.p_home.share is map && d.p_home.share.keys().hasOnly(['id', 'w', 'h', 'alt', 'focus', 'src']) && d.p_home.share.id is string && d.p_home.share.id.size() <= 300)))))
-        && (!('p_notes' in d) || (d.p_notes is map && d.p_notes.keys().hasOnly(['title', 'description', 'share'])
-          && (!('title' in d.p_notes) || (d.p_notes.title is string && d.p_notes.title.size() <= 140))
-          && (!('description' in d.p_notes) || (d.p_notes.description is string && d.p_notes.description.size() <= 340))
-          && (!('share' in d.p_notes) || (d.p_notes.share == null || (d.p_notes.share is map && d.p_notes.share.keys().hasOnly(['id', 'w', 'h', 'alt', 'focus', 'src']) && d.p_notes.share.id is string && d.p_notes.share.id.size() <= 300)))));
+          && (!('share' in d.p_home) || (d.p_home.share == null || (d.p_home.share is map && d.p_home.share.keys().hasOnly(['id', 'w', 'h', 'alt', 'focus', 'src', 'srcset']) && (!('id' in d.p_home.share) || (d.p_home.share.id is string && d.p_home.share.id.size() <= 300)))))))
+        && (!('p_delivery' in d) || (d.p_delivery is map && d.p_delivery.keys().hasOnly(['title', 'description', 'share'])
+          && (!('title' in d.p_delivery) || (d.p_delivery.title is string && d.p_delivery.title.size() <= 140))
+          && (!('description' in d.p_delivery) || (d.p_delivery.description is string && d.p_delivery.description.size() <= 340))
+          && (!('share' in d.p_delivery) || (d.p_delivery.share == null || (d.p_delivery.share is map && d.p_delivery.share.keys().hasOnly(['id', 'w', 'h', 'alt', 'focus', 'src', 'srcset']) && (!('id' in d.p_delivery.share) || (d.p_delivery.share.id is string && d.p_delivery.share.id.size() <= 300)))))))
+        && (!('p_faq' in d) || (d.p_faq is map && d.p_faq.keys().hasOnly(['title', 'description', 'share'])
+          && (!('title' in d.p_faq) || (d.p_faq.title is string && d.p_faq.title.size() <= 140))
+          && (!('description' in d.p_faq) || (d.p_faq.description is string && d.p_faq.description.size() <= 340))
+          && (!('share' in d.p_faq) || (d.p_faq.share == null || (d.p_faq.share is map && d.p_faq.share.keys().hasOnly(['id', 'w', 'h', 'alt', 'focus', 'src', 'srcset']) && (!('id' in d.p_faq.share) || (d.p_faq.share.id is string && d.p_faq.share.id.size() <= 300)))))));
     }
     match /config/seo {
       allow read: if isStaff();
       allow create, update: if isOwner() && !paused() && validSeo(request.resource.data);
     }
 
+    function validTracking(d) {
+      return d.keys().hasOnly(['ga4', 'gtm', 'clarity', 'hubspot', 'meta', 'tiktok', 'gads', 'linkedin', 'x', 'snap', 'pinterest', 'options', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && (!('ga4' in d) || (d.ga4 is map && d.ga4.keys().hasOnly(['id'])
+          && (!('id' in d.ga4) || (d.ga4.id is string && (d.ga4.id == '' || (d.ga4.id.size() <= 60 && d.ga4.id.matches('^G-[A-Z0-9]{4,14}$')))))))
+        && (!('gtm' in d) || (d.gtm is map && d.gtm.keys().hasOnly(['id'])
+          && (!('id' in d.gtm) || (d.gtm.id is string && (d.gtm.id == '' || (d.gtm.id.size() <= 60 && d.gtm.id.matches('^GTM-[A-Z0-9]{4,12}$')))))))
+        && (!('clarity' in d) || (d.clarity is map && d.clarity.keys().hasOnly(['id'])
+          && (!('id' in d.clarity) || (d.clarity.id is string && (d.clarity.id == '' || (d.clarity.id.size() <= 60 && d.clarity.id.matches('^[a-z0-9]{6,14}$')))))))
+        && (!('hubspot' in d) || (d.hubspot is map && d.hubspot.keys().hasOnly(['id', 'eu'])
+          && (!('id' in d.hubspot) || (d.hubspot.id is string && (d.hubspot.id == '' || (d.hubspot.id.size() <= 60 && d.hubspot.id.matches('^[0-9]{4,12}$')))))
+          && (!('eu' in d.hubspot) || d.hubspot.eu is bool)))
+        && (!('meta' in d) || (d.meta is map && d.meta.keys().hasOnly(['id'])
+          && (!('id' in d.meta) || (d.meta.id is string && (d.meta.id == '' || (d.meta.id.size() <= 60 && d.meta.id.matches('^[0-9]{12,20}$')))))))
+        && (!('tiktok' in d) || (d.tiktok is map && d.tiktok.keys().hasOnly(['id'])
+          && (!('id' in d.tiktok) || (d.tiktok.id is string && (d.tiktok.id == '' || (d.tiktok.id.size() <= 60 && d.tiktok.id.matches('^[A-Z0-9]{12,30}$')))))))
+        && (!('gads' in d) || (d.gads is map && d.gads.keys().hasOnly(['id', 'lead'])
+          && (!('id' in d.gads) || (d.gads.id is string && (d.gads.id == '' || (d.gads.id.size() <= 60 && d.gads.id.matches('^AW-[0-9]{6,14}$')))))
+          && (!('lead' in d.gads) || (d.gads.lead is string && (d.gads.lead == '' || (d.gads.lead.size() <= 60 && d.gads.lead.matches('^[A-Za-z0-9_-]{6,40}$')))))))
+        && (!('linkedin' in d) || (d.linkedin is map && d.linkedin.keys().hasOnly(['id', 'lead'])
+          && (!('id' in d.linkedin) || (d.linkedin.id is string && (d.linkedin.id == '' || (d.linkedin.id.size() <= 60 && d.linkedin.id.matches('^[0-9]{4,10}$')))))
+          && (!('lead' in d.linkedin) || (d.linkedin.lead is string && (d.linkedin.lead == '' || (d.linkedin.lead.size() <= 60 && d.linkedin.lead.matches('^[0-9]{4,12}$')))))))
+        && (!('x' in d) || (d.x is map && d.x.keys().hasOnly(['id', 'lead'])
+          && (!('id' in d.x) || (d.x.id is string && (d.x.id == '' || (d.x.id.size() <= 60 && d.x.id.matches('^[a-z0-9]{3,10}$')))))
+          && (!('lead' in d.x) || (d.x.lead is string && (d.x.lead == '' || (d.x.lead.size() <= 60 && d.x.lead.matches('^tw-[a-z0-9]{3,10}-[a-z0-9]{3,10}$')))))))
+        && (!('snap' in d) || (d.snap is map && d.snap.keys().hasOnly(['id'])
+          && (!('id' in d.snap) || (d.snap.id is string && (d.snap.id == '' || (d.snap.id.size() <= 60 && d.snap.id.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')))))))
+        && (!('pinterest' in d) || (d.pinterest is map && d.pinterest.keys().hasOnly(['id'])
+          && (!('id' in d.pinterest) || (d.pinterest.id is string && (d.pinterest.id == '' || (d.pinterest.id.size() <= 60 && d.pinterest.id.matches('^[0-9]{8,18}$')))))))
+        && (!('options' in d) || (d.options is map && d.options.keys().hasOnly(['tapsAsLeads', 'consent', 'consentText', 'accept', 'decline', 'privacyUrl'])
+          && (!('tapsAsLeads' in d.options) || d.options.tapsAsLeads is bool)
+          && (!('consent' in d.options) || d.options.consent is bool)
+          && (!('consentText' in d.options) || (d.options.consentText is string && d.options.consentText.size() <= 420))
+          && (!('accept' in d.options) || (d.options.accept is string && d.options.accept.size() <= 60))
+          && (!('decline' in d.options) || (d.options.decline is string && d.options.decline.size() <= 60))
+          && (!('privacyUrl' in d.options) || (d.options.privacyUrl is string && d.options.privacyUrl.size() <= 300))));
+    }
+    match /config/tracking {
+      allow read: if isOwner();
+      allow create, update: if isOwner() && !paused() && has('tracking') && validTracking(request.resource.data);
+    }
+
+    function validConnections(d) {
+      return d.keys().hasOnly(['crm', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && (!('crm' in d) || (d.crm is map && d.crm.keys().hasOnly(['kind', 'hubspotPortal', 'hubspotForm', 'brevoKey', 'brevoList', 'mailchimpKey', 'mailchimpList', 'mailchimpStatus', 'webhookUrl', 'webhookKey'])
+          && (!('kind' in d.crm) || (d.crm.kind == null || d.crm.kind == '' || d.crm.kind in ['none', 'hubspot', 'brevo', 'mailchimp', 'webhook']))
+          && (!('hubspotPortal' in d.crm) || (d.crm.hubspotPortal is string && (d.crm.hubspotPortal == '' || (d.crm.hubspotPortal.size() <= 12 && d.crm.hubspotPortal.matches('^[0-9]{4,12}$')))))
+          && (!('hubspotForm' in d.crm) || (d.crm.hubspotForm is string && (d.crm.hubspotForm == '' || (d.crm.hubspotForm.size() <= 40 && d.crm.hubspotForm.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')))))
+          && (!('brevoKey' in d.crm) || (d.crm.brevoKey is string && d.crm.brevoKey.size() <= 24))
+          && (!('brevoList' in d.crm) || (d.crm.brevoList is string && (d.crm.brevoList == '' || (d.crm.brevoList.size() <= 10 && d.crm.brevoList.matches('^[0-9]{1,10}$')))))
+          && (!('mailchimpKey' in d.crm) || (d.crm.mailchimpKey is string && d.crm.mailchimpKey.size() <= 24))
+          && (!('mailchimpList' in d.crm) || (d.crm.mailchimpList is string && (d.crm.mailchimpList == '' || (d.crm.mailchimpList.size() <= 14 && d.crm.mailchimpList.matches('^[a-f0-9]{8,14}$')))))
+          && (!('mailchimpStatus' in d.crm) || (d.crm.mailchimpStatus == null || d.crm.mailchimpStatus == '' || d.crm.mailchimpStatus in ['pending', 'subscribed']))
+          && (!('webhookUrl' in d.crm) || (d.crm.webhookUrl is string && d.crm.webhookUrl.size() <= 300))
+          && (!('webhookKey' in d.crm) || (d.crm.webhookKey is string && d.crm.webhookKey.size() <= 24))));
+    }
+    match /config/connections {
+      allow read: if isOwner();
+      allow create, update: if isOwner() && !paused() && has('crm') && validConnections(request.resource.data);
+    }
+
+    match /secrets/{doc} { allow read, write: if false; }
+
+    match /config/kit { allow read: if isSuper(); }
+
     match /config/plan {
       allow read: if isStaff();
       allow write: if isSuper();
+    }
+
+    function stampKeys() { return ['updatedAt', 'updatedBy', 'updatedByName']; }
+    function onlyKeys(keys) { return request.resource.data.keys().hasOnly(keys.concat(stampKeys())); }
+    function listMax(f, n) { return !(f in request.resource.data) || (request.resource.data[f] is list && request.resource.data[f].size() <= n); }
+    function mapMax(f, n) { return !(f in request.resource.data) || (request.resource.data[f] is map && request.resource.data[f].size() <= n); }
+
+    match /config/theme {
+      allow read: if isStaff();
+      allow create, update: if canWrite() && has('design') && stamped() && onlyKeys(['vars', 'fonts', 'presets'])
+        && mapMax('vars', 40) && mapMax('fonts', 2) && listMax('presets', 12);
+    }
+    match /config/seasons {
+      allow read: if isStaff();
+      allow create, update: if canWrite() && has('seasons') && stamped() && onlyKeys(['list']) && mapMax('list', 12);
+    }
+    match /config/popups {
+      allow read: if isStaff();
+      allow create, update: if canWrite() && has('popups') && stamped() && onlyKeys(['items', 'types']) && listMax('items', 20) && listMax('types', 10);
+    }
+    match /config/forms {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('forms') && stamped() && onlyKeys(['forms', 'applications']) && mapMax('forms', 4) && listMax('applications', 10);
+    }
+    match /config/formsLive { allow read: if isStaff(); }
+    match /config/schema {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('advanced') && stamped() && onlyKeys(['auto', 'businessType', 'priceRange', 'custom']) && mapMax('auto', 10) && listMax('custom', 12);
+    }
+    match /config/meta {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('advanced') && stamped() && onlyKeys(['pages']) && mapMax('pages', 40);
+    }
+    match /config/finder {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('advanced') && stamped() && onlyKeys(['changes']) && listMax('changes', 200);
+    }
+    match /config/cro {
+      allow read: if isStaff() && has('insights');
+      allow create, update: if isOwner() && !paused() && has('insights') && stamped() && onlyKeys(['funnels', 'changes', 'aov', 'spend'])
+        && listMax('funnels', 4) && listMax('changes', 100) && mapMax('spend', 36);
+    }
+
+    match /versions/{id} {
+      allow read: if isStaff();
+      allow create: if isOwner() && !paused()
+        && request.resource.data.keys().hasOnly(['label', 'kind', 'at', 'by', 'byName', 'data'])
+        && request.resource.data.by == request.auth.uid && request.resource.data.data is map;
+      allow delete: if isOwner() && !paused() && id != 'starting-point';
     }
 
     match /media/{id} {
@@ -263,8 +330,11 @@ service cloud.firestore {
     match /inbox/{id} {
       allow read: if isStaff() && has('inbox');
       allow update: if canWrite() && has('inbox')
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledBy', 'handledAt'])
-        && request.resource.data.status in ['new', 'replied', 'done'];
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledBy', 'handledAt', 'stage', 'notes'])
+        && request.resource.data.status in ['new', 'replied', 'done']
+        && request.resource.data.get('stage', 'new') in ['new', 'reviewing', 'shortlisted', 'accepted', 'declined']
+        && request.resource.data.get('notes', '') is string && request.resource.data.get('notes', '').size() <= 2000
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['handledBy']) || mine(request.resource.data.handledBy));
       allow delete: if isOwner() && has('inbox');
     }
 
@@ -274,14 +344,20 @@ service cloud.firestore {
     match /activity/{id} {
       allow read: if isOwner() && has('history');
       allow create: if isStaff() && has('activity')
-        && request.resource.data.by == request.auth.uid
+        && request.resource.data.by == request.auth.uid && mine(request.resource.data.get('byName', ''))
         && request.resource.data.keys().hasOnly(['type', 'col', 'id', 'title', 'before', 'reason', 'by', 'byName', 'at'])
-        && request.resource.data.type in ['entry.update', 'entry.delete', 'entry.restore', 'entry.undelete', 'publish'];
+        && request.resource.data.get('col', ['items'][0]) in ['items', 'lookbook']
+        && request.resource.data.get('id', 'x').matches('^[A-Za-z0-9_-]{1,64}$')
+        && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 200
+        && request.resource.data.get('reason', '') is string && request.resource.data.get('reason', '').size() <= 300
+        && request.resource.data.at is int
+        && request.resource.data.at > request.time.toMillis() - 86400000 && request.resource.data.at < request.time.toMillis() + 86400000
+        && request.resource.data.type in ['entry.update', 'entry.delete', 'entry.restore', 'entry.undelete', 'publish', 'config.restore'];
     }
 
     match /users/{uid} {
-      allow read: if isOwner() || (signedIn() && request.auth.uid == uid);
-      allow update: if signedIn() && request.auth.uid == uid
+      allow read: if isOwner() || (fresh() && request.auth.uid == uid);
+      allow update: if fresh() && notSignedOut() && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSignIn', 'invited'])
         && request.resource.data.invited == false && request.resource.data.lastSignIn is int;
     }

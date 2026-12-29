@@ -49,7 +49,7 @@ test('home: every live case study and field note shows up, and nothing is left b
   assert.equal(count(html, 'class="note-card reveal"'), Math.min(3, base.types.notes.length));
   assert.doesNotMatch(html, /undefined|\[object|NaN/);
   assert.match(html, /<h1 class="hero__title" id="hero-title">Getting visitors but <em>few enquiries<\/em>\? I find out why\.<\/h1>/);
-  assert.match(html, /<link rel="canonical" href="https:\/\/samuelisola\.netlify\.app\/">/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/samuelisola\.pages\.dev\/">/);
 });
 
 test('home: a new case study appears on the home page and gets its own page and a Next link', () => {
@@ -82,7 +82,7 @@ test('case study: scores, notes under them and the live link only appear when th
 test('case study: the head, share image and structured data come from the entry', () => {
   const html = projectPage(base, 'teenage-mothers-matters');
   assert.match(html, /<title>Teenage Mothers Matters: case study \| The Trust Researcher<\/title>/);
-  assert.match(html, /property="og:image" content="https:\/\/samuelisola\.netlify\.app\/public\/images\/projects\/tmm-home\.webp"/);
+  assert.match(html, /property="og:image" content="https:\/\/samuelisola\.pages\.dev\/public\/images\/projects\/tmm-home\.webp"/);
   assert.match(html, /"@type":"CreativeWork"/);
   assert.match(html, /<img src="\.\.\/public\/images\/projects\/tmm-home\.webp" width="1184" height="675" fetchpriority="high"/);
 });
@@ -145,5 +145,5 @@ test('contact: no WhatsApp number or social links means no empty buttons', () =>
 test('sitemap: lists the home page, every case study, the notes list and every note', () => {
   const urls = sitemapUrls(base).map((u) => u.loc);
   assert.equal(urls.length, 1 + base.types.projects.length + 1 + base.types.notes.length);
-  assert.ok(urls.includes('https://samuelisola.netlify.app/trust_studies/'));
+  assert.ok(urls.includes('https://samuelisola.pages.dev/trust_studies/'));
 });

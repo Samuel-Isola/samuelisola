@@ -1,14 +1,24 @@
+import { DESIGN_DOCS, VERSION_DOCS, gatherVersion } from '../../shared/versions.js';
 import { types, pages as pageDefs, site as siteDef, typeKeys } from '../../shared/schema.js';
 import { resolvePlan, allowedTypes, monthStart } from '../../shared/plans.js';
-import { imageIdsOf, newId, entryTitle, SYSTEM_FIELDS } from '../../shared/content.js';
+import { imageIdsOf, newId, entryTitle, SYSTEM_FIELDS, shapeEntry, shapeSections } from '../../shared/content.js';
 import { settingsDef, projectDef, resolveSettings, resolveMaker } from '../../shared/settings.js';
 import { seoDef } from '../../shared/seo.js';
+import { trackingDef } from '../../shared/tracking.js';
+import { connectionsDef } from '../../shared/connections.js';
 import { configureFormat } from '../core/format.js';
+import { safeId } from '../../shared/safe.js';
 
 const BRAND = 'kit:brand';
 export function cachedBrand() {
   try { return JSON.parse(localStorage.getItem(BRAND) || 'null'); } catch { return null; }
 }
+
+export { DESIGN_DOCS };
+export const STARTING_POINT = 'starting-point';
+const PENDING_DOCS = [['theme', 'Colours and fonts', '#/design'], ['seasons', 'Seasonal looks', '#/seasons'], ['popups', 'Popups', '#/popups'], ['forms', 'Forms', '#/forms'], ['schema', 'Schema', '#/schema'], ['meta', 'Meta tags', '#/schema'], ['finder', 'Smart finder', '#/finder']];
+const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => [k, stable(v[k])])) : v);
+const same = (a, b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
 
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0) || (b.createdAt ?? 0) - (a.createdAt ?? 0);
 const mediaKey = (publicId) => publicId.replace(/\//g, '__');
@@ -29,6 +39,7 @@ function snapshot(type, e) {
 }
 
 export function createStore(backend, kit) {
+  const held = (e) => !!e.goLiveAt && store.user.role === 'editor' && !store.user.publish;
   const { db, fn, auth } = backend;
   const cache = new Map();
   const subs = new Set();
@@ -40,34 +51,41 @@ export function createStore(backend, kit) {
   };
 
   const store = {
-    kit, backend, mode: backend.mode, types, pageDefs, siteDef, settingsDef, projectDef, seoDef,
-    user: null, plan: null, site: null, settingsDoc: {}, settings: resolveSettings({}, kit), project: {}, maker: resolveMaker({}, kit), seo: {},
+    kit, backend, mode: backend.mode, types, pageDefs, siteDef, settingsDef, projectDef, seoDef, trackingDef, connectionsDef,
+    user: null, plan: null, site: null, settingsDoc: {}, settings: resolveSettings({}, kit), project: {}, maker: resolveMaker({}, kit), seo: {}, tracking: {}, connections: {}, kitState: null,
     on(f) { subs.add(f); return () => subs.delete(f); },
     emit,
 
     async start(session) {
       const c = session.claims || {};
-      const [me, plan, site, settings, project, seo] = await Promise.all([
+      const owner = !!(c.super || c.role === 'owner');
+      const [me, plan, site, settings, project, seo, tracking, connections, kitState] = await Promise.all([
         db.get(`users/${session.uid}`).catch(() => null),
         db.get('config/plan'),
         db.get('config/site'),
         db.get('config/settings').catch(() => null),
         db.get('config/project').catch(() => null),
         db.get('config/seo').catch(() => null),
+        owner ? db.get('config/tracking').catch(() => null) : null,
+        owner ? db.get('config/connections').catch(() => null) : null,
+        c.super ? db.get('config/kit').catch(() => null) : null,
       ]);
       store.user = {
         uid: session.uid,
         email: session.email,
-        name: me?.name || String(session.email || 'there').split('@')[0],
+        name: String(me?.name || String(session.email || 'there').split('@')[0]),
         role: c.super ? 'super' : c.role || 'editor',
         isSuper: !!c.super,
         publish: !!c.publish,
       };
       store.plan = resolvePlan(plan);
-      store.site = site || {};
+      store.site = shapeSections(siteDef, site || {});
       store.settingsDoc = settings || {};
       store.project = project || {};
-      store.seo = seo || {};
+      store.seo = shapeSections(seoDef, seo || {});
+      store.tracking = tracking || {};
+      store.connections = connections || {};
+      store.kitState = kitState || null;
       store._resolve();
       if (me && (me.invited || Date.now() - (me.lastSignIn || 0) > 6 * 3600000)) {
         db.update(`users/${session.uid}`, { lastSignIn: Date.now(), invited: false }).catch(() => {});
@@ -77,11 +95,11 @@ export function createStore(backend, kit) {
       store.settings = resolveSettings(store.settingsDoc, kit);
       store.maker = resolveMaker(store.project, kit);
       configureFormat(store.settings);
-      try { localStorage.setItem(BRAND, JSON.stringify({ name: store.settings.name, url: store.settings.url, maker: store.maker })); } catch { }
+      try { localStorage.setItem(BRAND, JSON.stringify({ name: store.settings.name, url: store.settings.url, maker: store.maker, idleMinutes: store.settings.idleMinutes })); } catch { }
     },
     async saveConfig(name, patch) {
       store.guard();
-      const target = { settings: 'settingsDoc', project: 'project', seo: 'seo' }[name];
+      const target = { settings: 'settingsDoc', project: 'project', seo: 'seo', tracking: 'tracking', connections: 'connections' }[name];
       const data = store.stamp(patch);
       await db.update(`config/${name}`, data);
       for (const [k, v] of Object.entries(data)) setPath(store[target], k, v);
@@ -98,11 +116,11 @@ export function createStore(backend, kit) {
     guard() { if (store.paused) throw new Error(store.plan.maintenance.message || 'Updates are paused for maintenance. Try again later.'); },
 
     entries(type, { fresh } = {}) {
-      return cached(`entries:${type}`, () => db.list(type).then((l) => l.sort(byOrder)), fresh);
+      return cached(`entries:${type}`, () => db.list(type).then((l) => l.map((e) => shapeEntry(types[type], e)).sort(byOrder)), fresh);
     },
     async entry(type, id) {
       const list = cache.has(`entries:${type}`) ? await store.entries(type) : null;
-      return list?.find((e) => e.id === id) || db.get(`${type}/${id}`);
+      return list?.find((e) => e.id === id) || db.get(`${type}/${id}`).then((e) => e && shapeEntry(types[type], e));
     },
     async _patchCache(type, id, data) {
       if (!cache.has(`entries:${type}`)) return;
@@ -192,7 +210,8 @@ export function createStore(backend, kit) {
       const def = types[type];
       const list = await store.entries(type);
       let created = 0, updated = 0;
-      const writes = rows.map((row) => {
+      const locked = new Set(list.filter(held).map((e) => e.id));
+      const writes = rows.filter((row) => !locked.has(row.id)).map((row) => {
         const { id, status, ...data } = row;
         data.imageIds = imageIdsOf(def, data);
         if (id && list.some((e) => e.id === id)) {
@@ -205,14 +224,14 @@ export function createStore(backend, kit) {
       await db.commit(writes);
       cache.delete(`entries:${type}`);
       emit('change');
-      return { created, updated };
+      return { created, updated, held: rows.length - writes.length };
     },
     async countLive(keys = store.allowedTypes()) {
       const counts = await Promise.all(keys.map((t) => db.count(t, { where: [['status', '==', 'live']] })));
       return counts.reduce((a, b) => a + b, 0);
     },
 
-    page(key, { fresh } = {}) { return cached(`page:${key}`, () => db.get(`pages/${key}`).then((d) => d || {}), fresh); },
+    page(key, { fresh } = {}) { return cached(`page:${key}`, () => db.get(`pages/${key}`).then((d) => shapeSections(pageDefs[key], d || {})), fresh); },
     async savePage(key, patch) {
       store.guard();
       const data = store.stamp(patch);
@@ -243,7 +262,7 @@ export function createStore(backend, kit) {
       const lists = await Promise.all(store.allowedTypes().map((t) =>
         db.query(t, { where: [['updatedAt', '>', since]], orderBy: [['updatedAt', 'desc']], limit: 30 }).then((rows) => [t, rows])));
       for (const [t, rows] of lists) {
-        for (const e of rows) items.push({ label: entryTitle(types[t], e), what: types[t].one, at: e.updatedAt, by: e.updatedByName, href: `#/edit/${t}/${e.id}` });
+        for (const e of rows.map((r) => shapeEntry(types[t], r))) items.push({ label: entryTitle(types[t], e), what: types[t].one, at: e.updatedAt, by: e.updatedByName, href: `#/edit/${t}/${e.id}` });
       }
       for (const key of Object.keys(pageDefs)) {
         const doc = await store.page(key);
@@ -252,11 +271,18 @@ export function createStore(backend, kit) {
       if ((store.site.updatedAt || 0) > since) items.push({ label: 'Site info', what: 'settings', at: store.site.updatedAt, by: store.site.updatedByName, href: '#/site' });
       if ((store.settingsDoc.updatedAt || 0) > since) items.push({ label: 'Site settings', what: 'settings', at: store.settingsDoc.updatedAt, by: store.settingsDoc.updatedByName, href: '#/settings' });
       if ((store.seo.updatedAt || 0) > since) items.push({ label: 'Search and sharing', what: 'settings', at: store.seo.updatedAt, by: store.seo.updatedByName, href: '#/seo' });
+      if ((store.tracking.updatedAt || 0) > since) items.push({ label: 'Tracking and ads', what: 'settings', at: store.tracking.updatedAt, by: store.tracking.updatedByName, href: '#/tracking' });
+      const extra = await Promise.all(PENDING_DOCS.map(([name]) => db.get(`config/${name}`).catch(() => null)));
+      PENDING_DOCS.forEach(([name, label, href], i) => {
+        const d = extra[i];
+        if (d && (d.updatedAt || 0) > since) items.push({ label, what: 'settings', at: d.updatedAt, by: d.updatedByName, href });
+      });
       items.sort((a, b) => b.at - a.at);
       return { since, last, count: items.length, items };
     },
     async publish() {
       store.guard();
+      if (['owner', 'super'].includes(store.user.role)) await store.saveRestorePoint('Before publishing', 'auto').catch((e) => console.warn(e.message));
       const r = await fn('publish', { action: 'start' });
       cache.delete('publishes:10');
       emit('publish');
@@ -265,7 +291,7 @@ export function createStore(backend, kit) {
     publishStatus(id) { return db.get(`publishes/${id}`); },
 
     media({ fresh } = {}) {
-      return cached('media', () => db.list('media').then((l) => l.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))), fresh);
+      return cached('media', () => db.list('media').then((l) => l.filter((m) => typeof m.publicId === 'string').map((m) => ({ ...m, alt: typeof m.alt === 'string' ? m.alt : '' })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))), fresh);
     },
     async addMedia(img) {
       if (!store.plan.features.media && !store.user.isSuper) return;
@@ -279,7 +305,8 @@ export function createStore(backend, kit) {
       Object.assign(item, patch);
       for (const t of store.allowedTypes()) {
         const using = await db.query(t, { where: [['imageIds', 'array-contains', item.publicId]] });
-        for (const e of using) {
+        for (const e of using.map((r) => shapeEntry(types[t], r))) {
+          if (held(e)) continue;
           const changes = {};
           for (const [k, f] of Object.entries(types[t].fields)) {
             if (f.type !== 'images' || !Array.isArray(e[k])) continue;
@@ -299,7 +326,7 @@ export function createStore(backend, kit) {
       const out = [];
       for (const t of store.allowedTypes(true)) {
         const rows = await db.query(t, { where: [['imageIds', 'array-contains', publicId]] }).catch(() => []);
-        rows.forEach((e) => out.push({ type: t, id: e.id, title: entryTitle(types[t], e), status: e.status }));
+        rows.map((r) => shapeEntry(types[t], r)).forEach((e) => out.push({ type: t, id: e.id, title: entryTitle(types[t], e), status: e.status }));
       }
       return out;
     },
@@ -319,11 +346,32 @@ export function createStore(backend, kit) {
       return cached('inbox', () => db.query('inbox', { orderBy: [['createdAt', 'desc']], limit: 150 }), fresh);
     },
     newCount() { return db.count('inbox', { where: [['status', '==', 'new']] }); },
+    async signups(itemId) {
+      const rows = await db.query('inbox', { where: [itemId ? ['itemId', '==', itemId] : ['type', 'in', ['signup', 'application']]], limit: 2000 });
+      return rows.filter((m) => m.type === 'signup' || m.type === 'application').sort((a, b) => a.createdAt - b.createdAt);
+    },
     async updateInbox(msg, patch) {
       const data = { ...patch, handledBy: store.user.name, handledAt: Date.now() };
       await db.update(`inbox/${msg.id}`, data);
       Object.assign(msg, data);
       emit('inbox');
+    },
+
+    async saveCrmKey(field, value) {
+      store.guard();
+      const r = await fn('crm', { action: 'saveKey', field, value });
+      setPath(store.connections, field, r.hint || undefined);
+      if (!r.hint) { const [s, f] = field.split('.'); if (store.connections[s]) delete store.connections[s][f]; }
+      return r.hint;
+    },
+    testCrm() { store.guard(); return fn('crm', { action: 'test' }); },
+    async resendLead(msg) {
+      store.guard();
+      const r = await fn('crm', { action: 'resend', id: msg.id });
+      const fresh = await db.get(`inbox/${msg.id}`).catch(() => null);
+      if (fresh) Object.assign(msg, fresh);
+      emit('inbox');
+      return r;
     },
 
     insights(fromDay) {
@@ -340,6 +388,85 @@ export function createStore(backend, kit) {
       return r;
     },
 
+    doc(name, { fresh } = {}) { return cached(`doc:${name}`, () => db.get(`config/${name}`).then((d) => d || {}), fresh); },
+    async saveDoc(name, patch) {
+      store.guard();
+      if (!DESIGN_DOCS.includes(name)) throw new Error('Unknown settings.');
+      const data = store.stamp(patch);
+      await db.update(`config/${name}`, data);
+      const doc = await store.doc(name);
+      Object.assign(doc, data);
+      cache.delete('pending-docs');
+      emit('change');
+      return doc;
+    },
+
+    gatherVersion() {
+      return gatherVersion((key) => store.page(key, { fresh: true }), (n) => db.get(`config/${n}`).catch(() => null));
+    },
+    async saveRestorePoint(label, kind = 'manual', id = newId()) {
+      store.guard();
+      const data = await store.gatherVersion();
+      await db.create(`versions/${id}`, { label: String(label).slice(0, 80), kind, at: Date.now(), by: store.user.uid, byName: store.user.name, data });
+      cache.delete('versions');
+      if (kind === 'auto' && ['owner', 'super'].includes(store.user.role)) {
+        const old = (await store.versions({ fresh: true }).catch(() => [])).filter((v) => v.kind === 'auto').slice(20);
+        await Promise.all(old.map((v) => db.remove(`versions/${v.id}`).catch(() => {})));
+        cache.delete('versions');
+      }
+      return id;
+    },
+    async ensureStartingPoint() {
+      if (store.paused || !['owner', 'super'].includes(store.user.role)) return;
+      if (await db.get(`versions/${STARTING_POINT}`).catch(() => true)) return;
+      await store.saveRestorePoint('Starting point', 'locked', STARTING_POINT).catch((e) => console.warn(e.message));
+    },
+    versions({ fresh } = {}) {
+      return cached('versions', () => db.query('versions', { orderBy: [['at', 'desc']], limit: 30 }), fresh);
+    },
+    async startingPoint() { return db.get(`versions/${STARTING_POINT}`).catch(() => null); },
+    async deleteRestorePoint(id) {
+      store.guard();
+      if (id === STARTING_POINT) throw new Error('The starting point is kept for good.');
+      await db.remove(`versions/${id}`);
+      cache.delete('versions');
+    },
+    async restoreVersion(version, parts) {
+      store.guard();
+      if (!['owner', 'super'].includes(store.user.role)) throw new Error('Only the site owner can restore.');
+      const wanted = version?.data || {};
+      await store.saveRestorePoint(`Before going back to "${version.label}"`, 'auto');
+      const now = await store.gatherVersion();
+      const writes = [];
+      const replace = (path, next = {}, current = {}) => {
+        if (same(next, current)) return;
+        const patch = {};
+        for (const k of Object.keys(current)) patch[k] = undefined;
+        Object.assign(patch, next);
+        writes.push({ op: 'update', path, data: store.stamp(patch) });
+      };
+      const want = (name) => !parts || parts.includes(name);
+      const filled = (d) => !!d && Object.keys(d).length > 0;
+      if (want('pages')) for (const key of Object.keys(pageDefs)) if (filled(wanted.pages?.[key])) replace(`pages/${key}`, wanted.pages[key], now.pages[key]);
+      for (const name of VERSION_DOCS) {
+        if (!want(name) || !wanted[name]) continue;
+        if (!DESIGN_DOCS.includes(name) && !filled(wanted[name])) continue;
+        replace(`config/${name}`, wanted[name], now[name]);
+      }
+      if (writes.length) await db.commit(writes);
+      cache.clear();
+      const [site, settings, seo] = await Promise.all(['site', 'settings', 'seo'].map((n) => db.get(`config/${n}`)));
+      store.site = shapeSections(siteDef, site || {});
+      store.settingsDoc = settings || {};
+      store.seo = shapeSections(seoDef, seo || {});
+      store._resolve();
+      await store.log('config.restore', { title: `Went back to "${version.label}"`.slice(0, 120) }).catch(() => {});
+      emit('change');
+      emit('settings');
+      return writes.length;
+    },
+
+
     activity({ fresh } = {}) {
       return cached('activity', () => db.query('activity', { orderBy: [['at', 'desc']], limit: 80 }), fresh);
     },
@@ -350,11 +477,11 @@ export function createStore(backend, kit) {
     },
     async restore(act) {
       store.guard();
+      if (!typeKeys.includes(act.col) || !safeId(act.id) || !act.before || typeof act.before !== 'object') throw new Error("That saved version can't be restored.");
       const data = store.stamp({ ...act.before });
       await db.set(`${act.col}/${act.id}`, data);
       cache.delete(`entries:${act.col}`);
       await store.log(act.type === 'entry.delete' ? 'entry.undelete' : 'entry.restore', { col: act.col, id: act.id, title: act.title });
-      emit('change');
     },
     deploys() { return fn('publish', { action: 'deploys' }); },
     async rollback(deployId, reason) {

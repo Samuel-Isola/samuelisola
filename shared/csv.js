@@ -24,13 +24,15 @@ export function parseCsv(text) {
 export function csvToObjects(text) {
   const [head = [], ...body] = parseCsv(text);
   const keys = head.map((h) => h.trim());
-  return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, r[i] ?? ''])));
+  return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] ?? '').replace(/^'(?=[=+\-@\t\r])/, '')])));
 }
 
-const cell = (v) => {
+export const safeCell = (v) => {
   const s = v == null ? '' : String(v);
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return /^[=+\-@\t\r]/.test(s) && !/^[+-]?[\d ]+([.,]\d+)?$/.test(s) ? `'${s}` : s;
 };
+
+const cell = (v) => `"${safeCell(v).replace(/"/g, '""')}"`;
 
 export function objectsToCsv(rows, keys = Object.keys(rows[0] || {})) {
   return [keys.map(cell).join(','), ...rows.map((r) => keys.map((k) => cell(r[k])).join(','))].join('\r\n');

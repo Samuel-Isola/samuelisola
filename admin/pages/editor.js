@@ -4,7 +4,7 @@ import { toast, confirmBox, sheet, askText } from '../core/ui.js';
 import { fieldHtml, bindFields } from '../core/fields.js';
 import { uploadPhotos, pickFocus } from '../core/photo-ui.js';
 import { dateTime, plural, fmt } from '../core/format.js';
-import { STATUS_LABEL, entryTitle, entrySubtitle, firstImage } from '../../shared/content.js';
+import { STATUS_LABEL, entryTitle, entrySubtitle, firstImage, isShown } from '../../shared/content.js';
 import { validateEntry, checkField } from '../../shared/checks.js';
 import { imageUrl } from '../../shared/cloudinary.js';
 import { tierFor, TIER_LABEL } from '../../shared/plans.js';
@@ -34,7 +34,11 @@ export default async function editor(page, ctx) {
   const prev = id ? structuredClone({ ...found }) : null;
   const draft = structuredClone({ ...found });
   draft.status ||= 'draft';
+  if (!id) {
+    for (const [k, f] of Object.entries(type.fields)) if (f.default !== undefined && draft[k] === undefined) draft[k] = structuredClone(f.default);
+  }
   const back = `#/entries/${typeKey}`;
+  const held = !access.canPublish && !!found.goLiveAt;
   const fields = Object.entries(type.fields);
   const plainFields = Object.fromEntries(fields.filter(([, f]) => f.type !== 'images'));
 
@@ -83,13 +87,33 @@ export default async function editor(page, ctx) {
   const flush = () => (chain = chain.then(doSave));
   const queue = debounce(flush, 1200);
   const change = (key, value, { now = false } = {}) => {
+    const before = draft[key];
     draft[key] = value;
     pendingPatch[key] = value;
     setSaved('typing');
     if (now) { queue.cancel(); flush(); } else queue();
+    if (type.fields[key]?.fill) autofill(type.fields[key], value, before);
+    showConditional();
     refreshSide();
     if (key === type.title) top();
   };
+  function autofill(field, value, before) {
+    const next = field.fill(value) || {};
+    const old = field.fill(before) || {};
+    for (const [k, v] of Object.entries(next)) {
+      if (!type.fields[k] || !v || draft[k] === v || (draft[k] && draft[k] !== old[k])) continue;
+      const el = page.querySelector(`[data-form] [name="${k}"]`);
+      if (el) el.value = v;
+      change(k, v);
+    }
+  }
+  function showConditional() {
+    for (const [k, f] of fields) {
+      if (!f.showIf) continue;
+      const box = page.querySelector(`[data-cond="${k}"]`);
+      if (box) box.hidden = !isShown(f, draft);
+    }
+  }
 
   const onUnload = (e) => { if (Object.keys(pendingPatch).length) { e.preventDefault(); e.returnValue = ''; } };
   window.addEventListener('beforeunload', onUnload);
@@ -111,7 +135,9 @@ export default async function editor(page, ctx) {
             ? html`<fieldset class="field"><div class="label-row"><legend class="label">${f.label}${f.min ? html` <span class="req">*</span>` : ''}</legend><span class="count" data-photo-count="${k}"></span></div>
                 <p class="help">Add up to ${f.max}. Each one is shrunk on your phone before upload, so it loads fast on the site. Then describe it in a few words for Google and screen readers.</p>
                 <div class="photo-strip" data-photos="${k}"></div></fieldset>`
-            : fieldHtml(k, f, draft[k], { error: errorsOnLoad[k] })))}
+            : f.showIf
+              ? html`<div data-cond="${k}" ${isShown(f, draft) ? '' : 'hidden'}>${fieldHtml(k, f, draft[k], { error: errorsOnLoad[k] })}</div>`
+              : fieldHtml(k, f, draft[k], { error: errorsOnLoad[k] })))}
         </div>
       </form>
       <aside class="stack side-panel">
@@ -122,6 +148,14 @@ export default async function editor(page, ctx) {
     </div>`);
 
   const form = $('[data-form]', page);
+  if (held) {
+    form.inert = true;
+    form.classList.add('is-held');
+    const note = document.createElement('p');
+    note.className = 'card card-soft small held-note';
+    note.textContent = `Scheduled to go live ${dateTime(found.goLiveAt)}, so it is locked. Ask someone who can publish if it needs a change.`;
+    $('.editor', page).before(note);
+  }
   const offFields = bindFields(form, plainFields, { get: (k) => draft[k], set: (k, v) => change(k, v) });
 
   const uploading = {};
@@ -209,21 +243,29 @@ export default async function editor(page, ctx) {
     ]);
   }
 
+  let others = [];
+  if (fields.some(([, f]) => f.unique)) {
+    store.entries(typeKey).then((list) => {
+      others = list.filter((e) => e.id !== id);
+      if (ctx.alive) refreshSide();
+    }).catch(() => {});
+  }
+
   function refreshSide() {
     const probs = validateEntry(type, draft);
     const canSchedule = access.can('schedule');
 
-    const editorLocked = !access.canPublish && ['live', 'hidden'].includes(draft.status);
+    const editorLocked = !access.canPublish && (held || ['live', 'hidden'].includes(draft.status));
     const opts = access.canPublish ? ['draft', 'ready', 'live', 'hidden'] : ['draft', 'ready'];
     const scheduled = draft.goLiveAt && draft.goLiveAt > Date.now() && draft.status !== 'live';
     setHtml($('[data-status-card]', page), html`
       <h2 class="h2" id="st-h">Status</h2>
       ${editorLocked
-        ? html`<p class="small"><span class="pill s-${draft.status}">${STATUS_LABEL[draft.status]}</span></p><p class="tiny muted">Only the owner can change this. Your edits go on the site at the next publish.</p>`
+        ? html`<p class="small"><span class="pill s-${draft.status}">${STATUS_LABEL[draft.status]}</span></p><p class="tiny muted">${held ? `Scheduled to go live ${dateTime(draft.goLiveAt)}. Only someone who can publish can change it.` : 'Only the owner can change this. Your edits go on the site at the next publish.'}</p>`
         : html`<div class="field"><label class="sr-only" for="status">Status</label>
             <select id="status" class="input" data-status>${opts.map((s) => html`<option value="${s}" ${draft.status === s ? 'selected' : ''}>${STATUS_LABEL[s]}</option>`)}</select>
             <p class="help">${{ draft: 'Only you and your team can see it.', ready: access.canPublish ? 'Checked and waiting. Make it live when you want it on the site.' : 'Tells the owner it can go live.', live: 'On the site after the next publish.', hidden: 'Kept here, off the site.' }[draft.status]}</p></div>`}
-      ${draft.status !== 'live' && !editorLocked ? html`<div class="field">
+      ${draft.status !== 'live' && access.canPublish ? html`<div class="field">
         <div class="label-row"><label class="label" for="golive">Go live on a date</label>${canSchedule ? '' : html`<a class="tag t-${tierFor('schedule')}" href="#/plan">${icon('lock', 11)} ${TIER_LABEL[tierFor('schedule')]}</a>`}</div>
         ${canSchedule
           ? html`<input id="golive" class="input" type="datetime-local" data-golive value="${toLocalInput(draft.goLiveAt)}">
@@ -233,12 +275,17 @@ export default async function editor(page, ctx) {
       </div>` : ''}
       ${draft.updatedAt ? html`<p class="tiny muted">Last saved ${dateTime(draft.updatedAt)}${draft.updatedByName ? ` by ${draft.updatedByName}` : ''}.</p>` : ''}`);
 
-    const rows = fields.filter(([, f]) => f.required || f.min || f.max || ['url', 'email', 'phone'].includes(f.type))
+    const rows = fields.filter(([, f]) => isShown(f, draft) && (f.required || f.min || f.max || f.check || ['url', 'email', 'phone', 'code'].includes(f.type)))
       .map(([k, f]) => ({ k, f, msg: checkField(f, draft[k]) }))
       .filter((r) => r.msg || r.f.required || r.f.min);
+    const twins = fields.filter(([k, f]) => f.unique && draft[k]).map(([k, f]) => {
+      const hit = others.find((e) => String(e[k] || '').trim().toLowerCase() === String(draft[k]).trim().toLowerCase());
+      return hit ? `${f.label} is the same as "${entryTitle(type, hit)}"` : '';
+    }).filter(Boolean);
     setHtml($('[data-checks]', page), html`
       <div class="row between"><h2 class="h2" id="ck-h">Ready to go live?</h2>${probs.length ? html`<span class="tag">${probs.length} to fix</span>` : html`<span class="pill s-live">Yes</span>`}</div>
-      <ul class="stack-sm" role="list">${rows.map((r) => html`<li class="check ${r.msg ? 'no' : 'ok'}">${icon(r.msg ? 'x' : 'check', 16)}<span>${r.msg || ({ images: `${plural((draft[r.k] || []).length, 'photo')}, all described`, tags: `${r.f.label} picked` }[r.f.type] || `${r.f.label} added`)}</span></li>`)}</ul>`);
+      <ul class="stack-sm" role="list">${rows.map((r) => html`<li class="check ${r.msg ? 'no' : 'ok'}">${icon(r.msg ? 'x' : 'check', 16)}<span>${r.msg || ({ images: `${plural((draft[r.k] || []).length, 'photo')}, all described`, tags: `${r.f.label} picked` }[r.f.type] || `${r.f.label} added`)}</span></li>`)}
+      ${twins.map((t) => html`<li class="check">${icon('alert', 16)}<span>${t}. You can still publish it.</span></li>`)}</ul>`);
 
     const cover = firstImage(type, draft);
     const ratio = type.fields[type.image]?.ratio || 1;
@@ -293,7 +340,7 @@ export default async function editor(page, ctx) {
     unschedule: () => { change('goLiveAt', null, { now: true }); },
     more: () => sheet(entryTitle(type, draft), [
       ...(id ? [{ label: 'Duplicate', icon: 'copyPlus', sub: 'Makes a draft copy', run: async () => { await flush(); const nid = await store.duplicate(typeKey, { id, ...draft }); ctx.nav(`#/edit/${typeKey}/${nid}`); toast('You are now editing the copy. It is saved as a draft.'); } }] : []),
-      ...(id && (access.canPublish || draft.status !== 'live') ? [{ label: 'Delete', icon: 'trash', danger: true, run: async () => {
+      ...(id && (access.canPublish || (['draft', 'ready'].includes(draft.status) && !held)) ? [{ label: 'Delete', icon: 'trash', danger: true, run: async () => {
         const ok = await confirmBox({ title: `Delete ${entryTitle(type, draft)}?`, body: access.can('history') ? 'You can bring it back from History for a while.' : 'This can’t be undone. Hide it instead if you might want it back.', ok: 'Delete', danger: true });
         if (!ok) return;
         queue.cancel(); pendingPatch = {};

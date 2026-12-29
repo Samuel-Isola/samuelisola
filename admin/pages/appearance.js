@@ -3,6 +3,7 @@ import { icon } from '../core/icons.js';
 import { toast } from '../core/ui.js';
 import { ACCENTS, WALLS, getLook, setLook, resetLook, getWallPhoto, saveWallPhoto, applyWallPhoto } from '../core/prefs.js';
 import { prepImage } from '../core/photo.js';
+import { installState, install, onInstallChange, HOW } from '../core/install.js';
 
 const MODES = [['auto', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']];
 const RADII = [['sharp', 'Sharp'], ['soft', 'Soft'], ['round', 'Round']];
@@ -12,6 +13,7 @@ const TEXT = [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']];
 export default async function appearance(page, ctx) {
   const { kit } = ctx;
   const brand = ctx.store?.settings?.brandColor || '';
+  const followed = () => window.KitLook.site().accent || brand || ACCENTS[0].hex;
   const accents = brand && !ACCENTS.some((a) => a.hex.toLowerCase() === brand.toLowerCase())
     ? [{ name: 'Brand', hex: brand }, ...ACCENTS] : ACCENTS;
   let hasPhoto = !!(await getWallPhoto());
@@ -21,16 +23,18 @@ export default async function appearance(page, ctx) {
 
   const draw = () => {
     const look = getLook();
-    const custom = !accents.some((a) => a.hex.toLowerCase() === look.accent.toLowerCase());
+    const following = look.accent === 'site';
+    const custom = !following && !accents.some((a) => a.hex.toLowerCase() === look.accent.toLowerCase());
     setHtml(page, html`
       <p class="small muted">Make the admin yours. This is saved on this device only, so everyone on your team can pick their own look, and it never changes your website.</p>
 
       <div class="cards">
         <section class="card stack" aria-labelledby="ac-h">
           <h2 class="h2" id="ac-h">Colour</h2>
+          <button type="button" class="btn match-site" data-accent="site" data-css="--sw:${followed()}" aria-pressed="${following}"><span class="swatch-dot" aria-hidden="true"></span>Match my website${following ? icon('check', 16) : ''}</button>
           <div class="swatches" role="group" aria-labelledby="ac-h">
             ${accents.map((a) => html`<button type="button" class="swatch" data-accent="${a.hex}" data-css="--sw:${a.hex}" aria-pressed="${a.hex.toLowerCase() === look.accent.toLowerCase()}" aria-label="${a.name}" title="${a.name}"></button>`)}
-            <label class="swatch swatch-custom" aria-pressed="${custom}" title="Pick any colour"><input type="color" data-custom value="${look.accent}" aria-label="Pick any colour"></label>
+            <label class="swatch swatch-custom" aria-pressed="${custom}" title="Pick any colour"><input type="color" data-custom value="${following ? followed() : look.accent}" aria-label="Pick any colour"></label>
           </div>
           <p class="tiny muted">Buttons and highlights use it. Text made from it is adjusted so it stays easy to read.</p>
           <div class="field"><span class="label">Light or dark</span>${seg('mode', MODES, look)}</div>
@@ -68,7 +72,22 @@ export default async function appearance(page, ctx) {
         <div class="field"><span class="label">Text size</span>${seg('text', TEXT, look)}</div>
       </section>
 
+      ${appCard()}
+
       <div><button type="button" class="btn btn-ghost" data-act="reset">${icon('refresh', 18)} Back to the default look</button></div>`);
+  };
+
+  const appCard = () => {
+    const state = installState();
+    return html`<section class="card stack" aria-labelledby="app-h">
+      <h2 class="h2" id="app-h">Use it like an app</h2>
+      ${state === 'installed'
+        ? html`<div class="check ok">${icon('checkCircle', 18)}<span>The admin is installed on this device. Open it from your home screen or apps list.</span></div>`
+        : html`<p class="small">Put the admin on your home screen or desktop. It opens in its own window with no address bar, and it updates itself every time your site maker improves it.</p>
+          ${state === 'ready'
+            ? html`<div><button type="button" class="btn btn-primary" data-act="install">${icon('smartphone', 18)} Install the admin</button></div>`
+            : html`<p class="small strong">${HOW[state]}</p>`}`}
+    </section>`;
   };
   draw();
 
@@ -112,6 +131,8 @@ export default async function appearance(page, ctx) {
       toast('Photo removed.');
     },
     reset: () => { resetLook(); draw(); toast('Appearance reset to the standard look.'); },
+    install: async () => { if (await install()) toast('Installed. Find the admin on your home screen or apps list.'); draw(); },
   });
+  offs.push(onInstallChange(() => { if (ctx.alive) draw(); }));
   return () => offs.forEach((f) => f());
 }

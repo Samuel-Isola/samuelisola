@@ -6,7 +6,7 @@ import { resolvePlan } from '../shared/plans.js';
 import { prepareContent } from '../shared/publish-check.js';
 import { settingsSeed, resolveSettings } from '../shared/settings.js';
 import { seoSeed } from '../shared/seo.js';
-import { imageIdsOf } from '../shared/content.js';
+import { seedWrites } from './_seed-docs.js';
 
 const DIR = process.env.CONTENT_DIR ? new URL(`file://${process.env.CONTENT_DIR.replace(/\/?$/, '/')}`) : new URL('../content/', import.meta.url);
 const SEED = new URL('../seed/', import.meta.url);
@@ -62,19 +62,7 @@ if (!force) {
   }
 }
 
-const now = Date.now();
-const stamp = { updatedAt: now, updatedBy: 'seed', updatedByName: 'Seed' };
-const writes = [];
-for (const t of typeKeys) {
-  for (const row of data.entries[t]) {
-    const { id, ...fields } = row;
-    writes.push({ op: 'set', path: `${t}/${id}`, data: { ...fields, imageIds: imageIdsOf(types[t], fields), createdAt: now - fields.order, ...stamp } });
-  }
-}
-for (const [key, doc] of Object.entries(data.pages)) writes.push({ op: 'set', path: `pages/${key}`, data: { ...doc, _live: content.pages[key], ...stamp } });
-writes.push({ op: 'set', path: 'config/site', data: { ...data.site, ...stamp } });
-writes.push({ op: 'set', path: 'config/settings', data: { ...data.settings, ...stamp } });
-writes.push({ op: 'set', path: 'config/seo', data: { ...data.seo, ...stamp } });
+const writes = seedWrites(data, content.pages, Date.now());
 
 for (let i = 0; i < writes.length; i += 400) await db.commit(writes.slice(i, i + 400));
 console.log(`Seeded ${writes.length} documents: ${live} entries, ${Object.keys(data.pages).length} pages, site info, settings and search tags.`);

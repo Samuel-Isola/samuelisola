@@ -16,7 +16,8 @@ export function sampleValue(f, i = 0, now = Date.now()) {
     case 'url': return 'https://example.com';
     case 'email': return 'hello@example.com';
     case 'phone': return '15550100100';
-    case 'date': return new Date(now + i * 86400000).toISOString().slice(0, 10);
+    case 'date': return Math.floor((now + i * 86400000) / 86400000) * 86400000 + 43200000;
+    case 'datetime': return Math.floor(now / 3600000) * 3600000 + (i + 5) * 86400000;
     case 'images': return [];
     case 'list': return [0, 1].map((n) => Object.fromEntries(Object.entries(f.fields).map(([k, sub]) => [k, sampleValue(sub, n, now)])));
     default: return `${f.label} ${i + 1}`;

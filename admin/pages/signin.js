@@ -3,6 +3,7 @@ import { icon } from '../core/icons.js';
 import { cachedBrand } from '../data/store.js';
 import { resolveSettings, resolveMaker } from '../../shared/settings.js';
 import { bestContact } from '../../shared/contact.js';
+import { markSignedIn } from '../core/session.js';
 
 const initials = (s) => String(s).split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
@@ -20,7 +21,7 @@ function frame(kit, inner) {
 
 function pwField(id, label, autocomplete) {
   return html`<div class="field"><label class="label" for="${id}">${label}</label>
-    <div class="pw-wrap"><input id="${id}" class="input" type="password" autocomplete="${autocomplete}" required minlength="8">
+    <div class="pw-wrap"><input id="${id}" class="input" type="password" autocomplete="${autocomplete}" required minlength="10">
     <button type="button" class="btn btn-ghost btn-sm" data-show="${id}" aria-pressed="false">Show</button></div></div>`;
 }
 
@@ -42,7 +43,7 @@ function freshBox(root) {
   return box;
 }
 
-export function renderSignIn(host, { backend, kit, demo, done }) {
+export function renderSignIn(host, { backend, kit, demo, done, notice = '' }) {
   const root = freshBox(host);
   let role = 'owner';
   const tier = demo ? backend.demo.tier : '';
@@ -73,6 +74,7 @@ export function renderSignIn(host, { backend, kit, demo, done }) {
       return $('#email', root).focus();
     }
     setHtml(root, frame(kit, html`
+      ${notice ? html`<div class="notice notice-info" role="status">${icon('lock', 18)}<span>${notice}</span></div>` : ''}
       ${demoPart}
       <form class="card stack" data-form="signin" novalidate>
         <div data-err></div>
@@ -114,13 +116,14 @@ export function renderSignIn(host, { backend, kit, demo, done }) {
     busy(form, true);
     try {
       if (form.dataset.form === 'forgot') {
-        await backend.auth.sendReset(email);
+        await backend.auth.sendReset(email).catch((x) => { if (x.code !== 'EMAIL_NOT_FOUND') throw x; });
         setHtml(form, html`<div class="stack"><div class="notice notice-ok">${icon('checkCircle', 18)}<span>If ${email} has an admin login, a reset link is on its way. Check spam too.</span></div><button type="button" class="btn" data-go="signin">Back to sign in</button></div>`);
         return;
       }
       const pw = $('#pw', form).value;
       if (!pw) { busy(form, false); return setHtml(err, errBox('Type your password.')); }
       const session = await backend.auth.signIn(email, pw, role);
+      markSignedIn(demo ? 'demo' : kit.firebase.projectId);
       host.replaceChildren();
       await done(session);
     } catch (ex) {

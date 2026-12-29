@@ -1,7 +1,7 @@
 # The Trust Researcher
 
 #To use the admin kit for client or whatever reason, please contact me at samuel.landingpage@gmail.com. Any form of use or transfer without my permission will be treated as intellectual theft
-The portfolio at `samuelisola.netlify.app`, with the site kit's admin added so the home page, the case studies, the field notes and the reviews can be managed at `/admin/`. The kit is a Firebase + Cloudinary setup with a tiered admin. This copy is set up for the portfolio on the Pro plan.
+The portfolio at `samuelisola.pages.dev`, with the site kit's admin added so the home page, the case studies, the field notes and the reviews can be managed at `/admin/`. The kit is a Firebase + Cloudinary setup with a tiered admin. This copy is set up for the portfolio on the Pro plan.
 
 Start with [docs/PORTFOLIO.md](docs/PORTFOLIO.md) for how it works and the one-time setup.
 
@@ -17,7 +17,7 @@ Start with [docs/PORTFOLIO.md](docs/PORTFOLIO.md) for how it works and the one-t
 | [docs/PORTFOLIO.md](docs/PORTFOLIO.md) | How this site is built, the setup steps and what to check after |
 | [docs/MANAGE.md](docs/MANAGE.md) | Using the admin day to day |
 | [docs/TRACKING.md](docs/TRACKING.md) | The analytics events, the visit counter and the button names |
-| [docs/DEPLOY.md](docs/DEPLOY.md) | The detail behind Firebase, Cloudinary and the host (use its Netlify part) |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | The detail behind Firebase, Cloudinary and the host |
 | [docs/LOCAL.md](docs/LOCAL.md) | Running it on your computer, with sample data or a real project |
 
 Quick start: `npm run dev`, then open http://localhost:5173/ for the site and http://localhost:5173/admin/?demo for the admin with sample data.
@@ -188,7 +188,7 @@ Write `server/handlers/<name>.js` (wrap it in `handler()` from `server/core.js` 
 
 - **REST instead of the Firebase SDK.** The SDK would add about 100 to 200 KB to the admin and needs a bundler. REST keeps the admin build-free and small, and the same Firestore client runs in the browser, in Cloudflare and in Node.
 - **One app instead of 14 separate HTML pages.** Shared parts (menu, publish bar, sign-in, appearance) load once, and each page loads only when opened. Adding a page is one file plus one line.
-- **Netlify here, Cloudflare ready.** This site is on Netlify. Nothing depends on one host's features, and all logic sits in `server/`, so moving later means new adapter files only.
+- **Cloudflare Pages.** This site is on Cloudflare Pages. All logic sits in `server/`, and the adapters in `functions/api/` connect it to the host.
 - **Pages made at build time.** The portfolio is hand-coded HTML, so the home page, case studies and notes are written out from templates in `render/` instead of being filled in by the browser. Visitors and Google get finished pages, and the kit's admin controls every word.
 
 ## Commands

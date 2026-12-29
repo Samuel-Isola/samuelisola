@@ -10,6 +10,9 @@ export async function startPublish(env, plan, { by, byName }) {
   const db = serverDb(env);
   if (plan.maintenance.on && by !== 'scheduler') fail(423, plan.maintenance.message || 'Updates are paused for maintenance.');
 
+  const [gate] = (await db.commit([{ op: 'increment', path: `limits/publish_${Math.floor(Date.now() / 15000)}`, data: { n: 1 }, set: { at: Date.now() } }])) || [];
+  if (Number(gate?.[0] || 1) > 1) fail(409, 'A publish was just started. Give it a few seconds, then try again.');
+
   const month = await db.query('publishes', { where: [['startedAt', '>=', monthStart()]], orderBy: [['startedAt', 'desc']], limit: 200 });
   const running = month.find((p) => p.status === 'building');
   if (running && Date.now() - running.startedAt < STALE) fail(409, 'A publish is already running. It usually takes about a minute.');

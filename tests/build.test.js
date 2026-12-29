@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { env, reset, docs } from './_mock.js';
 import { defaultPlan } from '../shared/plans.js';
-import { typeKeys } from '../shared/schema.js';
-import { mainType, goodEntry, goodPages, withoutId, brokenEntry, pageKeys } from './_fixtures.js';
+import { typeKeys, types } from '../shared/schema.js';
+import { mainType, goodEntry, goodPages, goodSite, withoutId, brokenEntry, pageKeys } from './_fixtures.js';
 
 const dir = await mkdtemp(join(tmpdir(), 'kit-content-'));
 Object.assign(process.env, env, { CONTENT_DIR: dir });
@@ -16,7 +16,7 @@ const firstPage = pageKeys[0];
 const pageDocs = Object.fromEntries(Object.entries(goodPages()).map(([k, v]) => [`pages/${k}`, v]));
 const seed = (extra = {}) => reset({
   'config/plan': defaultPlan('growth'),
-  'config/site': { business: {}, contact: { main: 'whatsapp', whatsapp: '2348000000000' } },
+  'config/site': goodSite(),
   'config/settings': { site: { name: 'Perfect Fit', url: 'https://perfectfit.ng' }, region: { language: 'en-NG', timezone: 'Africa/Lagos', currency: 'NGN' } },
   ...pageDocs,
   [`${mainType}/a`]: withoutId(goodEntry(mainType, { order: 1 })),
@@ -41,7 +41,9 @@ test('build: good content becomes JSON files, then the publish is marked live', 
   seed();
   await import('../scripts/build-content.js?ok');
   const files = (await readdir(dir)).sort();
-  assert.deepEqual(files, [...typeKeys.map((k) => `${k}.json`), 'meta.json', 'pages.json', 'seo.json', 'settings.json', 'site.json'].sort());
+  const counts = typeKeys.some((k) => types[k].publicCounts) ? ['counts.json'] : [];
+  assert.deepEqual(files, [...typeKeys.map((k) => `${k}.json`), ...counts, 'meta.json', 'pages.json', 'seo.json', 'settings.json', 'site.json', 'tags.json', 'advanced.json', 'forms.json', 'funnels.json', 'popups.json', 'seasons.json', 'theme.json'].sort());
+  assert.equal(JSON.parse(await readFile(join(dir, 'tags.json'), 'utf8')), null, 'no tracking set up means nothing is added to the site');
   const items = JSON.parse(await readFile(join(dir, `${mainType}.json`), 'utf8'));
   assert.deepEqual(items.map((i) => i.id), ['a'], 'drafts stay off the site');
   assert.deepEqual(JSON.parse(await readFile(join(dir, 'pages.json'), 'utf8'))[firstPage], goodPages()[firstPage]);
@@ -50,4 +52,21 @@ test('build: good content becomes JSON files, then the publish is marked live', 
   assert.equal(docs.get('publishes/p1').status, 'live');
   assert.equal(docs.get('publishes/p1').entries, 1);
   assert.deepEqual(docs.get(`pages/${firstPage}`)._live, goodPages()[firstPage]);
+});
+
+test('build: tracking IDs are written for the site, and only valid ones', async () => {
+  seed({ 'config/tracking': { ga4: { id: 'G-AB12CD34EF' }, meta: { id: 'not-a-pixel' }, gads: { id: 'AW-123456789', lead: 'AbC-D_efG-h12' }, options: { consent: true } } });
+  await import('../scripts/build-content.js?tags');
+  const tags = JSON.parse(await readFile(join(dir, 'tags.json'), 'utf8'));
+  assert.equal(tags.ga4, 'G-AB12CD34EF');
+  assert.deepEqual(tags.gads, { id: 'AW-123456789', lead: 'AbC-D_efG-h12' });
+  assert.equal(tags.meta, undefined);
+  assert.equal(tags.insights, true);
+  assert.equal(tags.consent.accept, 'Accept');
+});
+
+test('build: a plan without tracking adds nothing even if IDs are saved', async () => {
+  seed({ 'config/plan': { ...defaultPlan('growth'), features: { ...defaultPlan('growth').features, tracking: false } }, 'config/tracking': { ga4: { id: 'G-AB12CD34EF' } } });
+  await import('../scripts/build-content.js?notracking');
+  assert.equal(JSON.parse(await readFile(join(dir, 'tags.json'), 'utf8')), null);
 });

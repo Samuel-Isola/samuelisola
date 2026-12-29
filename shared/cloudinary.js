@@ -1,6 +1,9 @@
+import { safeImageSrc } from './safe.js';
+
 export function imageUrl(cloudName, img, { w, h, crop = 'fill', format } = {}) {
   if (!img) return '';
-  if (img.src) return img.src;
+  if (img.src) return safeImageSrc(img.src);
+  if (!/^[\w/-]{1,300}$/.test(String(img.id || ''))) return '';
   const t = [format ? `f_${format}` : 'f_auto', 'q_auto'];
   if (w || h) {
     t.push(`c_${crop}`);

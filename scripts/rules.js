@@ -4,20 +4,30 @@ import { types, pages, site, typeKeys } from '../shared/schema.js';
 import { SYSTEM_FIELDS, optionValues } from '../shared/content.js';
 import { settingsDef, projectDef } from '../shared/settings.js';
 import { seoDef } from '../shared/seo.js';
+import { trackingDef } from '../shared/tracking.js';
+import { connectionsDef } from '../shared/connections.js';
+import { FEATURES, rank } from '../shared/plans.js';
+import { SESSION } from '../shared/session.js';
+import { STAGES } from '../shared/forms.js';
 
 const STATUSES = ['draft', 'ready', 'live', 'hidden'];
 const q = (a) => `[${a.map((s) => `'${s}'`).join(', ')}]`;
 const slack = (max) => max * 2 + 20;
+const featureTiers = `{${Object.entries(FEATURES).map(([k, f]) => `'${k}': ${rank(f.from)}`).join(', ')}}`;
 
 function fieldCheck(v, f) {
   switch (f.type) {
     case 'text': case 'textarea':
       return `(${v} is string && ${v}.size() <= ${slack(f.max || 500)})`;
+    case 'code':
+      return `(${v} is string && (${v} == '' || (${v}.size() <= ${f.max || 100} && ${v}.matches('${f.pattern.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'))))`;
+    case 'secret':
+      return `(${v} is string && ${v}.size() <= 24)`;
     case 'url': case 'email': case 'phone':
       return `(${v} is string && ${v}.size() <= 300)`;
     case 'money': case 'number':
       return `(${v} == null || ${v} is number)`;
-    case 'date':
+    case 'date': case 'datetime':
       return `(${v} == null || ${v} is int)`;
     case 'toggle':
       return `${v} is bool`;
@@ -34,11 +44,14 @@ function fieldCheck(v, f) {
     case 'keywords':
       return `(${v} is list && ${v}.size() <= 10)`;
     case 'image':
-      return `(${v} == null || (${v} is map && ${v}.keys().hasOnly(['id', 'w', 'h', 'alt', 'focus', 'src']) && ${v}.id is string && ${v}.id.size() <= 300))`;
+      return `(${v} == null || (${v} is map && ${v}.keys().hasOnly(['id', 'w', 'h', 'alt', 'focus', 'src', 'srcset']) && (!('id' in ${v}) || (${v}.id is string && ${v}.id.size() <= 300))))`;
     case 'tags':
       return `(${v} is list && ${v}.size() <= ${f.options.length} && ${v}.toSet().difference(${q(f.options)}.toSet()).size() == 0)`;
-    case 'images':
-      return `(${v} is list && ${v}.size() <= ${f.max || 10})`;
+    case 'images': {
+      const max = f.max || 10;
+      const each = Array.from({ length: max }, (_, i) => `(${v}.size() <= ${i} || (${v}[${i}] is map && ${v}[${i}].get('id', '') is string && ${v}[${i}].get('alt', '') is string && ${v}[${i}].get('alt', '').size() <= 300))`).join(' && ');
+      return `(${v} is list && ${v}.size() <= ${max} && ${each})`;
+    }
     case 'list':
       return `(${v} is list && ${v}.size() <= ${f.max || 50})`;
     default:
@@ -63,9 +76,9 @@ ${checks};
     }
     match /${key}/{id} {
       allow read: if isStaff();
-      allow create: if canWrite() && ${first ? 'true' : "has('allTypes')"} && stamped() && statusOk() && ${fn}(request.resource.data);
-      allow update: if canWrite() && ${first ? 'true' : "has('allTypes')"} && stamped() && statusOk() && ${fn}(request.resource.data);
-      allow delete: if canWrite() && (canPublish() || resource.data.get('status', 'draft') != 'live');
+      allow create: if canWrite() && ${first ? 'true' : "has('allTypes')"} && stamped() && statusOk() && scheduleOk() && ${fn}(request.resource.data);
+      allow update: if canWrite() && ${first ? 'true' : "has('allTypes')"} && stamped() && statusOk() && scheduleOk() && ${fn}(request.resource.data);
+      allow delete: if canWrite() && removable();
     }`;
 }
 
@@ -84,20 +97,35 @@ export function buildRules() {
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    function me() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function fresh() { return signedIn() && request.time.toMillis() < (request.auth.token.get('auth_time', 0) + ${SESSION.maxHours * 3600}) * 1000; }
+    function notSignedOut() { return !exists(me()) || request.auth.token.get('auth_time', 0) * 1000 >= get(me()).data.get('signedOutAt', 0) - 1000; }
+    function switchedOn() { return !exists(me()) || get(me()).data.get('active', true) == true; }
     function role() { return signedIn() ? request.auth.token.get('role', '') : ''; }
-    function isSuper() { return signedIn() && request.auth.token.get('super', false) == true; }
-    function isOwner() { return role() == 'owner' || isSuper(); }
-    function isStaff() { return role() in ['owner', 'editor'] || isSuper(); }
+    function isSuper() { return fresh() && request.auth.token.get('super', false) == true && notSignedOut(); }
+    function isOwner() { return (role() == 'owner' && fresh() && notSignedOut() && switchedOn()) || isSuper(); }
+    function isStaff() { return (role() in ['owner', 'editor'] && fresh() && notSignedOut() && switchedOn()) || isSuper(); }
     function plan() { return get(/databases/$(database)/documents/config/plan).data; }
-    function has(f) { return isSuper() || plan().features.get(f, false) == true; }
+    function tierRank() { return plan().get('tier', 'starter') == 'pro' ? 2 : (plan().get('tier', 'starter') == 'growth' ? 1 : 0); }
+    function has(f) { return isSuper() || plan().get('features', {}).get(f, tierRank() >= ${featureTiers}.get(f, 2)) == true; }
     function paused() { return !isSuper() && plan().get('maintenance', {}).get('on', false) == true; }
     function canWrite() { return isStaff() && !paused(); }
     function canPublish() { return isOwner() || (role() == 'editor' && request.auth.token.get('publish', false) == true && has('directPublish')); }
-    function stamped() { return request.resource.data.get('updatedBy', '') == request.auth.uid && request.resource.data.get('updatedAt', 0) is int; }
+    function stamped() { return request.resource.data.get('updatedBy', '') == request.auth.uid && request.resource.data.get('updatedAt', 0) is int && mine(request.resource.data.get('updatedByName', '')); }
     function statusOk() {
       let s = request.resource.data.get('status', 'draft');
-      return canPublish() || s in ['draft', 'ready'] || (resource != null && s == resource.data.get('status', 'draft'));
+      return canPublish() || (resource == null ? s in ['draft', 'ready']
+        : (s == resource.data.get('status', 'draft') || (s in ['draft', 'ready'] && resource.data.get('status', 'draft') in ['draft', 'ready'])));
     }
+    function scheduleOk() {
+      return canPublish() || (resource == null ? request.resource.data.get('goLiveAt', null) == null
+        : (resource.data.get('goLiveAt', null) == null ? request.resource.data.get('goLiveAt', null) == null
+          : request.resource.data.diff(resource.data).affectedKeys().hasOnly(['order', 'updatedAt', 'updatedBy', 'updatedByName'])));
+    }
+    function removable() {
+      return canPublish() || (resource.data.get('status', 'draft') in ['draft', 'ready'] && resource.data.get('goLiveAt', null) == null);
+    }
+    function mine(name) { return !exists(me()) || get(me()).data.get('name', '') == '' || name == get(me()).data.get('name', ''); }
 ${typeKeys.map((k, i) => typeBlock(k, types[k], i === 0)).join('\n')}
 
 ${pageKeys.map((k) => `    function validPage_${k}(d) {
@@ -143,9 +171,78 @@ ${pageKeys.map((k) => `    function validPage_${k}(d) {
       allow create, update: if isOwner() && !paused() && validSeo(request.resource.data);
     }
 
+    function validTracking(d) {
+      return ${sectionedCheck(trackingDef, ['updatedAt', 'updatedBy', 'updatedByName'])};
+    }
+    match /config/tracking {
+      allow read: if isOwner();
+      allow create, update: if isOwner() && !paused() && has('tracking') && validTracking(request.resource.data);
+    }
+
+    function validConnections(d) {
+      return ${sectionedCheck(connectionsDef, ['updatedAt', 'updatedBy', 'updatedByName'])};
+    }
+    match /config/connections {
+      allow read: if isOwner();
+      allow create, update: if isOwner() && !paused() && has('crm') && validConnections(request.resource.data);
+    }
+
+    match /secrets/{doc} { allow read, write: if false; }
+
+    match /config/kit { allow read: if isSuper(); }
+
     match /config/plan {
       allow read: if isStaff();
       allow write: if isSuper();
+    }
+
+    function stampKeys() { return ['updatedAt', 'updatedBy', 'updatedByName']; }
+    function onlyKeys(keys) { return request.resource.data.keys().hasOnly(keys.concat(stampKeys())); }
+    function listMax(f, n) { return !(f in request.resource.data) || (request.resource.data[f] is list && request.resource.data[f].size() <= n); }
+    function mapMax(f, n) { return !(f in request.resource.data) || (request.resource.data[f] is map && request.resource.data[f].size() <= n); }
+
+    match /config/theme {
+      allow read: if isStaff();
+      allow create, update: if canWrite() && has('design') && stamped() && onlyKeys(['vars', 'fonts', 'presets'])
+        && mapMax('vars', 40) && mapMax('fonts', 2) && listMax('presets', 12);
+    }
+    match /config/seasons {
+      allow read: if isStaff();
+      allow create, update: if canWrite() && has('seasons') && stamped() && onlyKeys(['list']) && mapMax('list', 12);
+    }
+    match /config/popups {
+      allow read: if isStaff();
+      allow create, update: if canWrite() && has('popups') && stamped() && onlyKeys(['items', 'types']) && listMax('items', 20) && listMax('types', 10);
+    }
+    match /config/forms {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('forms') && stamped() && onlyKeys(['forms', 'applications']) && mapMax('forms', 4) && listMax('applications', 10);
+    }
+    match /config/formsLive { allow read: if isStaff(); }
+    match /config/schema {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('advanced') && stamped() && onlyKeys(['auto', 'businessType', 'priceRange', 'custom']) && mapMax('auto', 10) && listMax('custom', 12);
+    }
+    match /config/meta {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('advanced') && stamped() && onlyKeys(['pages']) && mapMax('pages', 40);
+    }
+    match /config/finder {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('advanced') && stamped() && onlyKeys(['changes']) && listMax('changes', 200);
+    }
+    match /config/cro {
+      allow read: if isStaff() && has('insights');
+      allow create, update: if isOwner() && !paused() && has('insights') && stamped() && onlyKeys(['funnels', 'changes', 'aov', 'spend'])
+        && listMax('funnels', 4) && listMax('changes', 100) && mapMax('spend', 36);
+    }
+
+    match /versions/{id} {
+      allow read: if isStaff();
+      allow create: if isOwner() && !paused()
+        && request.resource.data.keys().hasOnly(['label', 'kind', 'at', 'by', 'byName', 'data'])
+        && request.resource.data.by == request.auth.uid && request.resource.data.data is map;
+      allow delete: if isOwner() && !paused() && id != 'starting-point';
     }
 
     match /media/{id} {
@@ -158,8 +255,11 @@ ${pageKeys.map((k) => `    function validPage_${k}(d) {
     match /inbox/{id} {
       allow read: if isStaff() && has('inbox');
       allow update: if canWrite() && has('inbox')
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledBy', 'handledAt'])
-        && request.resource.data.status in ['new', 'replied', 'done'];
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledBy', 'handledAt', 'stage', 'notes'])
+        && request.resource.data.status in ['new', 'replied', 'done']
+        && request.resource.data.get('stage', 'new') in ${q(STAGES.map((s) => s.value))}
+        && request.resource.data.get('notes', '') is string && request.resource.data.get('notes', '').size() <= 2000
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['handledBy']) || mine(request.resource.data.handledBy));
       allow delete: if isOwner() && has('inbox');
     }
 
@@ -169,14 +269,20 @@ ${pageKeys.map((k) => `    function validPage_${k}(d) {
     match /activity/{id} {
       allow read: if isOwner() && has('history');
       allow create: if isStaff() && has('activity')
-        && request.resource.data.by == request.auth.uid
+        && request.resource.data.by == request.auth.uid && mine(request.resource.data.get('byName', ''))
         && request.resource.data.keys().hasOnly(['type', 'col', 'id', 'title', 'before', 'reason', 'by', 'byName', 'at'])
-        && request.resource.data.type in ['entry.update', 'entry.delete', 'entry.restore', 'entry.undelete', 'publish'];
+        && request.resource.data.get('col', ${q([typeKeys[0]])}[0]) in ${q(typeKeys)}
+        && request.resource.data.get('id', 'x').matches('^[A-Za-z0-9_-]{1,64}$')
+        && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 200
+        && request.resource.data.get('reason', '') is string && request.resource.data.get('reason', '').size() <= 300
+        && request.resource.data.at is int
+        && request.resource.data.at > request.time.toMillis() - 86400000 && request.resource.data.at < request.time.toMillis() + 86400000
+        && request.resource.data.type in ['entry.update', 'entry.delete', 'entry.restore', 'entry.undelete', 'publish', 'config.restore'];
     }
 
     match /users/{uid} {
-      allow read: if isOwner() || (signedIn() && request.auth.uid == uid);
-      allow update: if signedIn() && request.auth.uid == uid
+      allow read: if isOwner() || (fresh() && request.auth.uid == uid);
+      allow update: if fresh() && notSignedOut() && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSignIn', 'invited'])
         && request.resource.data.invited == false && request.resource.data.lastSignIn is int;
     }

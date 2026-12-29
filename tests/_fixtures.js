@@ -1,4 +1,4 @@
-import { types, pages, typeKeys } from '../shared/schema.js';
+import { types, pages, site, typeKeys } from '../shared/schema.js';
 
 export const photo = { id: 'site/a', w: 1600, h: 2000, alt: 'A described photo', focus: { x: 0.5, y: 0.25 } };
 export const mainType = typeKeys[0];
@@ -17,7 +17,8 @@ export function valueFor(field) {
     case 'phone': return '2348000000000';
     case 'money': return 1000;
     case 'number': return 1;
-    case 'date': return '2026-01-01';
+    case 'date': return Date.UTC(2026, 0, 1, 12);
+    case 'datetime': return Date.UTC(2030, 0, 1, 18);
     case 'select': return optionValue(field.options?.[0]) ?? '';
     case 'tags': return field.options?.length ? [optionValue(field.options[0])] : ['sample'];
     case 'toggle': return false;
@@ -34,14 +35,20 @@ export const goodEntry = (typeKey = mainType, over = {}) => ({
   ...over,
 });
 
-export const goodPages = () => Object.fromEntries(Object.entries(pages).map(([pk, p]) => [pk, Object.fromEntries(Object.entries(p.sections).map(([sk, s]) => [sk, Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, valueFor(f)]))]))]));
+const goodSections = (def) => Object.fromEntries(Object.entries(def.sections).map(([sk, s]) => [sk, Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, valueFor(f)]))]));
+
+export const goodPages = () => Object.fromEntries(Object.entries(pages).map(([pk, p]) => [pk, goodSections(p)]));
+
+export const goodSite = () => (site.sections.contact ? { business: {}, contact: { main: 'whatsapp', whatsapp: '2348000000000' } } : goodSections(site));
 
 export const titleKey = (typeKey = mainType) => types[typeKey].title;
 export const imageKey = (typeKey = mainType) => (types[typeKey].fields[types[typeKey].image] ? types[typeKey].image : null);
 
-export const brokenEntry = (typeKey = mainType, over = {}) => {
+export const brokenPatch = (typeKey = mainType) => {
   const img = imageKey(typeKey);
-  return goodEntry(typeKey, img && (types[typeKey].fields[img].min || types[typeKey].fields[img].required) ? { [img]: [], ...over } : { [titleKey(typeKey)]: '', ...over });
+  return img && (types[typeKey].fields[img].min || types[typeKey].fields[img].required) ? { [img]: [] } : { [titleKey(typeKey)]: '' };
 };
+
+export const brokenEntry = (typeKey = mainType, over = {}) => goodEntry(typeKey, { ...brokenPatch(typeKey), ...over });
 
 export const withoutId = (e) => { const { id, ...rest } = e; return rest; };

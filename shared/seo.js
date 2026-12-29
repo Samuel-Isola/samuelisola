@@ -90,7 +90,7 @@ function buildDef() {
     site: {
       label: 'Whole site',
       fields: {
-        title: { type: 'text', label: 'Site title', required: true, max: 60, placeholder: 'What you offer | Your business name', help: 'The blue headline in Google results and the name on browser tabs. Aim for 50 to 60 characters: what you sell first, then your name.' },
+        title: { type: 'text', label: 'Site title', required: true, max: 60, placeholder: 'Corporate wear in Ilorin | Perfect Fit', help: 'The blue headline in Google results and the name on browser tabs. Aim for 50 to 60 characters: what you sell first, then your name.' },
         description: { type: 'textarea', label: 'Site description', max: 160, help: 'The line under your title in Google, and the text on share previews. Say what you sell and why someone should choose you.' },
         sameEverywhere: { type: 'toggle', label: 'Use this description on every page', help: 'Turn this off to write a different description for each page below. A page you leave blank still uses this one.' },
         keywords: { type: 'keywords', label: 'Keywords', help: `Up to ${KEYWORD_MAX} short phrases people might search for. Google ignores this list, but Bing and some smaller search engines read it.` },

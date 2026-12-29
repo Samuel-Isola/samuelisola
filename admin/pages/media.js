@@ -20,7 +20,7 @@ export default async function media(page, ctx) {
   const used = new Set(lists.flat().flatMap((e) => e.imageIds || []));
   const state = { filter: ctx.query.get('f') || 'all', busy: [] };
   const isGif = (m) => /gif/i.test(m.format || '');
-  const test = { all: () => true, unused: (m) => !used.has(m.publicId), noalt: (m) => !m.alt?.trim(), gif: isGif };
+  const test = { all: () => true, unused: (m) => !used.has(m.publicId), noalt: (m) => !String(m.alt || '').trim(), gif: isGif };
 
   const usageCard = () => {
     if (!usage) return '';
@@ -46,7 +46,7 @@ export default async function media(page, ctx) {
     setHtml($('[data-filters]', page), html`${FILTERS.map(([k, label]) => html`<button type="button" class="chip" data-filter="${k}" aria-pressed="${state.filter === k}">${label} <span class="n">${items.filter(test[k]).length}</span></button>`)}`);
     const unused = items.filter(test.unused).length;
     const clear = $('[data-act="clear-unused"]', page);
-    clear.hidden = !unused;
+    clear.hidden = !unused || !ctx.access.canPublish;
     setHtml(clear, html`${icon('trash', 16)} Clear out ${plural(unused, 'unused photo')}`);
     const rows = items.filter(test[state.filter] || test.all);
     if (!items.length && !state.busy.length) {
@@ -56,7 +56,7 @@ export default async function media(page, ctx) {
       ${state.busy.map((b) => html`<div class="tile tile-busy"><span class="tiny">${b}</span></div>`)}
       ${rows.map((m) => html`<button type="button" class="tile" data-act="open" data-id="${m.id}" aria-label="${m.alt || 'Photo with no description'}">
         <img src="${imageUrl(kit.cloudinary.cloudName, m, { w: 240, h: 240 })}" alt="" loading="lazy" decoding="async">
-        <span class="flags">${!m.alt?.trim() ? html`<span class="pill s-ready">No description</span>` : ''}${!used.has(m.publicId) ? html`<span class="pill plain">Not used</span>` : ''}${isGif(m) ? html`<span class="pill plain">GIF</span>` : ''}</span>
+        <span class="flags">${!String(m.alt || '').trim() ? html`<span class="pill s-ready">No description</span>` : ''}${!used.has(m.publicId) ? html`<span class="pill plain">Not used</span>` : ''}${isGif(m) ? html`<span class="pill plain">GIF</span>` : ''}</span>
       </button>`)}
     </div>${!rows.length ? html`<div class="card empty"><p class="small">Nothing here. ${state.filter === 'noalt' ? 'Every photo has a description.' : ''}</p></div>` : ''}`);
   };
@@ -73,12 +73,12 @@ export default async function media(page, ctx) {
         <input id="m-alt" class="input" value="${m.alt || ''}" maxlength="120" placeholder="What is in the photo?">
         <p class="help">Saved to every entry that uses this photo.</p></div>
       <dl class="kv">
-        <dt>Size</dt><dd>${m.w}×${m.h}${m.bytes ? ` · ${bytes(m.bytes)}` : ''}${m.format ? ` · ${m.format.toUpperCase()}` : ''}</dd>
+        <dt>Size</dt><dd>${m.w}×${m.h}${m.bytes ? ` · ${bytes(m.bytes)}` : ''}${m.format ? ` · ${String(m.format).toUpperCase()}` : ''}</dd>
         <dt>Added</dt><dd>${dateShort(m.createdAt)}</dd>
         <dt>Used in</dt><dd>${usedBy.length ? html`${usedBy.map((u, i) => html`${i ? ', ' : ''}<a href="#/edit/${u.type}/${u.id}" data-done="">${u.title}</a>`)}` : 'Nothing yet'}</dd>
       </dl>
       <div class="dlg-foot">
-        <button type="button" class="btn btn-danger" data-done="delete" ${usedBy.some((u) => u.status === 'live') ? raw('disabled title="A live entry uses it"') : ''}>${icon('trash', 16)} Delete</button>
+        ${ctx.access.canPublish ? html`<button type="button" class="btn btn-danger" data-done="delete" ${usedBy.some((u) => u.status === 'live') ? raw('disabled title="A live entry uses it"') : ''}>${icon('trash', 16)} Delete</button>` : ''}
         <button type="button" class="btn" data-done="focus">${icon('crop', 16)} Focus point</button>
         <button type="button" class="btn btn-primary" data-done="save">Save</button>
       </div>`, {

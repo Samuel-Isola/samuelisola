@@ -2,6 +2,13 @@ import { handler, readJson, json, fail, staff, loadPlan, serverDb, canPublish, d
 import { startPublish } from '../publish.js';
 import { listDeploys, rollback, canListDeploys } from '../hosts.js';
 import { newId } from '../../shared/content.js';
+import { gatherVersion } from '../../shared/versions.js';
+
+async function keepPoint(env, by) {
+  const db = serverDb(env);
+  const data = await gatherVersion((key) => db.get(`pages/${key}`), (n) => db.get(`config/${n}`));
+  await db.create(`versions/${newId()}`, { label: 'Before publishing', kind: 'auto', at: Date.now(), ...by, data });
+}
 
 export default handler(async (request, env) => {
   const user = await staff(request, env);
@@ -10,11 +17,14 @@ export default handler(async (request, env) => {
 
   if (action === 'start') {
     if (!canPublish(user, plan)) fail(403, 'Only the owner can publish. Mark your changes Ready and they will publish them.');
-    const id = await startPublish(env, plan, { by: user.uid, byName: await displayName(env, user) });
+    const by = { by: user.uid, byName: await displayName(env, user) };
+    if (!user.isOwner) await keepPoint(env, by).catch((e) => console.error('restore point', e?.message));
+    const id = await startPublish(env, plan, by);
     return json({ id });
   }
 
   if (action === 'deploys' || action === 'rollback') {
+    if (action === 'rollback' && plan.maintenance.on && !user.super) fail(423, plan.maintenance.message || 'Updates are paused for maintenance.');
     if (!user.isOwner) fail(403, 'Only the owner can do this.');
     if (!plan.features.history && !user.super) fail(403, 'Site versions come with Pro.');
     if (!canListDeploys(env)) fail(500, 'Site versions are not set up yet. Ask your site maker.');
@@ -32,7 +42,7 @@ export default handler(async (request, env) => {
   }
 
   if (action === 'rollback') {
-    if (!deployId) fail(400, 'Pick a version.');
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(String(deployId || ''))) fail(400, 'Pick a version.');
     await rollback(env, deployId);
     const byName = await displayName(env, user);
     await serverDb(env).create(`activity/${newId()}`, { type: 'site.rollback', title: 'Put an earlier site version back live', reason: String(reason || '').slice(0, 200), by: user.uid, byName, at: Date.now() });

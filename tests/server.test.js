@@ -3,20 +3,22 @@ import assert from 'node:assert/strict';
 import { env, reset, docs, calls, post, authed } from './_mock.js';
 import { defaultPlan } from '../shared/plans.js';
 import kit from '../shared/site.config.js';
-import form from '../server/handlers/form.js';
+import form, { resetFormLimits } from '../server/handlers/form.js';
 import track from '../server/handlers/track.js';
 import publish from '../server/handlers/publish.js';
 import team from '../server/handlers/team.js';
 import media from '../server/handlers/media.js';
 import { runSchedule } from '../server/schedule.js';
-import { mainType, goodEntry, withoutId, imageKey, titleKey } from './_fixtures.js';
+import { dayKey } from '../server/core.js';
+import { mainType, goodEntry, withoutId, imageKey, brokenPatch } from './_fixtures.js';
 
 const item = (over = {}) => ({ ...withoutId(goodEntry(mainType)), imageIds: imageKey() ? ['site/a'] : [], order: 0, createdAt: 1, ...over });
-const broken = imageKey() ? { [imageKey()]: [] } : { [titleKey()]: '' };
+const broken = brokenPatch();
 const owner = { sub: 'owner1', role: 'owner' };
 const editor = { sub: 'ed1', role: 'editor' };
-const today = new Date().toISOString().slice(0, 10);
+const today = dayKey();
 
+beforeEach(() => resetFormLimits());
 beforeEach(() => reset({
   'config/plan': defaultPlan('pro'),
   'users/owner1': { name: 'Ada', role: 'owner', active: true },

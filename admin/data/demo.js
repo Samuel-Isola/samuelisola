@@ -1,11 +1,14 @@
+import * as schema from '../../shared/schema.js';
 import { types, pages as pageDefs, typeKeys } from '../../shared/schema.js';
 import { defaultPlan, resolvePlan, monthStart } from '../../shared/plans.js';
+import { KIT_VERSION } from '../../shared/version.js';
 import { prepareContent } from '../../shared/publish-check.js';
 import { entryTitle, newId } from '../../shared/content.js';
 import { settingsSeed, projectSeed } from '../../shared/settings.js';
 import { sampleEntry, samplePage } from '../../shared/sample.js';
 
-const KEY = 'kit:demo:v5';
+const presses = schema.presses || {};
+const KEY = 'kit:demo:v7';
 const SESSION = 'kit:demo:session';
 const DAY = 86400000;
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -53,6 +56,69 @@ function seedFromSchema(put, meta, now) {
 function taps(views, r) {
   const ch = { whatsapp: Math.round(views * (0.06 + r() * 0.04)), call: Math.round(views * (0.01 + r() * 0.015)), email: Math.round(views * r() * 0.01), sms: Math.round(views * r() * 0.005) };
   return { taps: ch.whatsapp + ch.call + ch.email + ch.sms, ch };
+}
+
+function seedExtras(put, docs, now, stamp) {
+  put('config/theme', { vars: {}, fonts: {}, presets: [{ id: 'evening', name: 'Evening wine', vars: { accent: '#7a2333' }, fonts: { heading: 'fraunces' } }], ...stamp });
+  put('config/seasons', { list: { christmas: { mode: 'dates' }, newyear: { mode: 'dates' } }, ...stamp });
+  put('config/popups', { items: [
+    { id: 'welcome', name: 'Welcome offer', on: true, type: 'offer', layout: 'center', look: 'site', eyebrow: 'First order', title: '10% off your first order', text: 'Mention this code when you message us.', code: 'WELCOME10', button: { label: 'See the pieces', url: '#items' }, trigger: { on: 'scroll', value: 40 }, frequency: 'days', days: 7 },
+    { id: 'list', name: 'New arrivals list', on: false, type: 'signup', layout: 'corner', title: 'Hear about new items first', text: 'One short message when something new arrives.', fields: ['email'], button: { label: 'Keep me posted' }, success: 'Thanks. You are on the list.', trigger: { on: 'delay', value: 30 }, frequency: 'once' },
+  ], types: [], ...stamp });
+  const application = {
+    id: 'ambassador', title: 'Campus ambassador', intro: 'Wear it, share it, earn from it. Applications take about three minutes.', button: 'Send application', open: true, limit: 50,
+    sections: [
+      { title: 'About you', questions: [
+        { id: 'name', label: 'Full name', kind: 'short', required: true },
+        { id: 'email', label: 'Email address', kind: 'email', required: true },
+        { id: 'phone', label: 'Phone number', kind: 'phone', required: false },
+      ] },
+      { title: 'Your plan', questions: [
+        { id: 'level', label: 'Level', kind: 'choice', required: true, options: ['100', '200', '300', '400', '500'] },
+        { id: 'why', label: 'Why do you want to do this?', kind: 'long', required: true },
+      ] },
+    ],
+  };
+  put('config/forms', { forms: {}, applications: [application], ...stamp });
+  put('config/cro', { funnels: [], changes: [{ id: 'headline', date: new Date(now - 21 * DAY).toISOString().slice(0, 10), title: 'New headline on the home page', funnel: 'main', step: 2 }], aov: 45000, spend: { [new Date(now).toISOString().slice(0, 7)]: 30000 }, updatedAt: now - 21 * DAY });
+  const person = (id, name, level, why, stage, age, extra = {}) => put(`inbox/${id}`, {
+    type: 'application', form: 'ambassador', item: application.title, itemId: 'ambassador', name, phone: '2348055555555', email: `${id}@example.com`, message: '',
+    answers: [{ id: 'name', label: 'Full name', value: name }, { id: 'level', label: 'Level', value: level }, { id: 'why', label: 'Why do you want to do this?', value: why }],
+    stage, status: stage === 'new' ? 'new' : 'replied', createdAt: now - age, ...extra,
+  });
+  person('ap1', 'Zainab M.', '200', 'I already get asked where my outfits come from.', 'new', 5 * 3600000);
+  person('ap2', 'David E.', '300', 'I run my department group chat.', 'shortlisted', 2 * DAY, { handledBy: 'Ade', notes: 'Strong. Call this week.' });
+  put('inbox/pp1', { type: 'popup', item: 'Welcome offer', itemId: 'welcome', name: 'Popup sign-up', phone: '', email: 'newbuyer@example.com', message: 'Signed up from the popup "Welcome offer"', status: 'new', createdAt: now - 7 * 3600000 });
+  put('versions/before-sale', { label: 'Before the mid-year sale', kind: 'manual', at: now - 30 * DAY, by: 'demo-owner', byName: 'Ade', data: { pages: Object.fromEntries(Object.entries(docs).filter(([k]) => k.startsWith('pages/')).map(([k, v]) => [k.slice(6), clone(Object.fromEntries(Object.entries(v).filter(([f]) => !/^(updated|created|_)/.test(f))))])) } });
+}
+
+function dayExtras(views, leads, r, old) {
+  const part = (n, share) => Math.round(n * share * (0.85 + r() * 0.3));
+  const step = [views, part(views, old ? 0.5 : 0.58), part(views, old ? 0.2 : 0.26), Math.max(leads, part(views, 0.09))];
+  for (let i = 1; i < step.length; i++) step[i] = Math.min(step[i], step[i - 1]);
+  const fn = {};
+  step.forEach((n, i) => {
+    const phone = Math.round(n * 0.82);
+    const fresh = Math.round(n * 0.7);
+    fn[i] = { all: n, d_phone: phone, d_computer: n - phone, v_new: fresh, v_return: n - fresh, s_instagram: Math.round(n * 0.46), s_whatsapp: Math.round(n * 0.26), s_google: Math.round(n * 0.14), s_direct: Math.round(n * 0.12) };
+  });
+  const start = part(views, 0.05);
+  const sent = Math.min(start, part(start, 0.55));
+  const left = Math.max(0, start - sent);
+  const seen = part(views, 0.4);
+  return {
+    fn: { main: fn },
+    lp: { home: { n: part(views, 0.6), e: part(views, 0.24) }, shop: { n: part(views, 0.3), e: part(views, 0.21) } },
+    dev: { phone: part(views, 0.82), computer: part(views, 0.18) },
+    vis: { new: part(views, 0.7), return: part(views, 0.3) },
+    scroll: { p25: part(views, 0.75), p50: step[1], p75: part(views, 0.34), p100: part(views, 0.18) },
+    time: { t0: part(views, 0.3), t10: part(views, 0.28), t30: part(views, 0.2), t60: part(views, 0.15), t180: part(views, 0.07) },
+    speed: { good: part(views, 0.68), ok: part(views, 0.21), poor: part(views, 0.08) },
+    cta: { 'shop-the-collection': part(views, 0.21), 'see-the-pieces': part(views, 0.05) },
+    frm: { enquiry: { start, sent }, ambassador: { start: part(views, 0.04), sent: part(views, 0.015) } },
+    fld: { enquiry: { name: { reach: start, left: Math.round(left * 0.15), error: 0 }, phone: { reach: part(start, 0.85), left: Math.round(left * 0.6), error: part(start, 0.08) }, message: { reach: part(start, 0.65), left: Math.round(left * 0.25), error: 0 } } },
+    pop: { welcome: { view: seen, click: part(seen, 0.09), close: part(seen, 0.62), submit: 0 } },
+  };
 }
 
 function rng(seed) {
@@ -120,6 +186,9 @@ function seed(kit) {
     images: {},
     updatedAt: now - 30 * DAY,
   });
+  put('config/kit', { version: KIT_VERSION, migrated: ['0001-plan-features'], migratedAt: now - 40 * DAY });
+  put('config/tracking', { ga4: { id: 'G-DEMO123456' }, meta: { id: '123456789012345' }, options: { tapsAsLeads: true, consent: true }, updatedAt: now - 10 * DAY, updatedBy: 'demo-owner', updatedByName: 'Ade' });
+  put('config/connections', { crm: { kind: 'hubspot', hubspotPortal: '12345678', hubspotForm: '1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d' }, updatedAt: now - 10 * DAY });
   put('users/demo-owner', { name: 'Ade', email: 'owner@example.com', role: 'owner', active: true, createdAt: now - 40 * DAY });
   put('users/demo-editor', { name: 'Tola', email: 'tola@example.com', role: 'editor', publish: false, active: true, createdAt: now - 30 * DAY });
   put('users/demo-super', { name: 'Samuel', email: 'you@example.com', role: 'super', hidden: true, active: true, createdAt: now - 41 * DAY });
@@ -132,10 +201,26 @@ function seed(kit) {
   put('activity/a2', { type: 'entry.delete', col: star.type, id: 'removed', title: stock ? 'Ankara wrap skirt' : 'Removed sample', before: stock ? { name: 'Ankara wrap skirt', price: 35000, sizes: ['S', 'M', 'L'], category: 'Women', images: [], status: 'draft', order: 20 } : { ...clone(docs[`${star.type}/${star.id}`]), status: 'draft' }, by: 'demo-owner', byName: 'Ade', at: now - 3 * DAY });
   put('activity/a3', { type: 'publish', title: 'Published 5 live items', by: 'demo-owner', byName: 'Ade', at: now - 2 * DAY });
 
-  put('inbox/m1', { type: 'order', name: 'Chioma A.', phone: '2348011111111', prefers: 'whatsapp', item: star.title, size: 'M', qty: 1, message: 'Is this available in M? I need it before Friday.', status: 'new', page: '/shop/burgundy-hoodie-set', createdAt: now - 40 * 60000 });
-  put('inbox/m2', { type: 'bulk', name: 'Kunle O.', company: 'Brightway Schools', phone: '2348022222222', email: 'kunle@example.com', prefers: 'email', item: star.second, size: 'Mixed', qty: 60, message: 'Staff uniforms for 60 teachers, with our logo embroidered. Can we get them in two weeks?', status: 'new', page: '/bulk', createdAt: now - 3 * 3600000 });
-  put('inbox/m3', { type: 'enquiry', name: 'Halima B.', phone: '2348033333333', prefers: 'call', message: 'Do you deliver to Abuja?', status: 'replied', page: '/contact', createdAt: now - 26 * 3600000, handledBy: 'Tola' });
-  put('inbox/m4', { type: 'order', name: 'Femi K.', phone: '2348044444444', item: star.third, size: 'L', qty: 1, message: '', status: 'done', page: '/shop/oatmeal-trouser-suit', createdAt: now - 4 * DAY, handledBy: 'Ade' });
+  if (stock) {
+    put('inbox/m1', { type: 'order', name: 'Chioma A.', phone: '2348011111111', prefers: 'whatsapp', item: star.title, size: 'M', qty: 1, message: 'Is this available in M? I need it before Friday.', status: 'new', page: '/shop/burgundy-hoodie-set', createdAt: now - 40 * 60000 });
+    put('inbox/m2', { type: 'bulk', name: 'Kunle O.', company: 'Brightway Schools', phone: '2348022222222', email: 'kunle@example.com', prefers: 'email', item: star.second, size: 'Mixed', qty: 60, message: 'Staff uniforms for 60 teachers, with our logo embroidered. Can we get them in two weeks?', status: 'new', page: '/bulk', createdAt: now - 3 * 3600000, crm: 'failed', crmKind: 'hubspot', crmNote: 'HubSpot did not answer in time. Send this one again in a few minutes.' });
+    put('inbox/m3', { type: 'enquiry', name: 'Halima B.', phone: '2348033333333', prefers: 'call', message: 'Do you deliver to Abuja?', status: 'replied', page: '/contact', createdAt: now - 26 * 3600000, handledBy: 'Tola', crm: 'skipped', crmKind: 'hubspot', crmNote: 'HubSpot needs an email address and this lead has none.' });
+    put('inbox/m4', { type: 'order', name: 'Femi K.', phone: '2348044444444', item: star.third, size: 'L', qty: 1, message: '', status: 'done', page: '/shop/oatmeal-trouser-suit', createdAt: now - 4 * DAY, handledBy: 'Ade' });
+  } else {
+    for (const [tk, t] of Object.entries(types)) {
+      const entry = t.signup && docs[`${tk}/sample1`];
+      if (!entry) continue;
+      const questions = entry[t.signup.questions] || [];
+      [['Night Owls', 40 * 60000, 'new'], ['Iron Wolves', 26 * 3600000, 'replied']].forEach(([who, age, status], n) => {
+        const answers = questions.map((q, i) => ({
+          label: q.label,
+          value: q.kind === 'roster' ? '1. PlayerOne - 100234\n2. PlayerTwo - 100877' : q.kind === 'phone' ? '2348012345678' : q.kind === 'email' ? 'team@example.com' : q.kind === 'choice' ? String(q.choices || '').split(',')[0].trim() : q.kind === 'yesno' ? 'Yes' : i === 0 ? who : `Sample answer ${i + 1}`,
+        }));
+        put(`inbox/s-${tk}-${n}`, { type: 'signup', list: tk, itemId: 'sample1', item: entry[t.title], name: who, phone: questions.some((q) => q.kind === 'phone') ? '2348012345678' : '', email: '', answers, message: '', status, createdAt: now - age, ...(status === 'replied' ? { handledBy: 'Tola' } : {}) });
+      });
+    }
+    put('inbox/m1', { type: 'enquiry', name: 'Halima B.', email: 'halima@example.com', prefers: 'email', message: 'Sample message from the website form.', status: 'new', page: 'home', createdAt: now - 3 * 3600000 });
+  }
 
   const r = rng(605);
   const itemIds = star.ids;
@@ -146,9 +231,13 @@ function seed(kit) {
     const views = Math.round((weekend ? 70 : 45) * trend * (0.7 + r() * 0.6));
     const it = {};
     itemIds.forEach((id, i) => { it[id] = Math.round(views * (0.28 - i * 0.04) * (0.6 + r() * 0.8)); });
+    const contact = taps(views, r);
+    const sent = r() < 0.35 ? 1 + Math.floor(r() * 2) : 0;
     put(`insights/${date}`, {
-      date, views, ...taps(views, r), forms: r() < 0.35 ? 1 + Math.floor(r() * 2) : 0,
-      pages: { home: Math.round(views * 0.45), shop: Math.round(views * 0.35), bulk: Math.round(views * 0.08), contact: Math.round(views * 0.05) },
+      date, views, ...contact, forms: sent, ...dayExtras(views, contact.taps + sent, r, d > 21),
+      pages: stock ? { home: Math.round(views * 0.45), shop: Math.round(views * 0.35), bulk: Math.round(views * 0.08), contact: Math.round(views * 0.05) }
+        : Object.fromEntries(Object.keys(pageDefs).map((k, i) => [k, Math.round(views * (0.45 / (i + 1)))])),
+      presses: Object.fromEntries(Object.keys(presses).map((k, i) => [k, Math.round(views * (0.12 / (i + 1)))])),
       items: it,
       src: { instagram: Math.round(views * 0.46), whatsapp: Math.round(views * 0.24), google: Math.round(views * 0.16), direct: Math.round(views * 0.14) },
     });
@@ -160,6 +249,7 @@ function seed(kit) {
       put(`media/${im.id.replace(/\//g, '__')}`, { publicId: im.id, w: im.w, h: im.h, bytes: 180000 + Math.round(r() * 200000), format: 'webp', alt: im.alt, focus: im.focus, src: im.src, createdAt: d.createdAt });
     }
   }
+  seedExtras(put, docs, now, { updatedAt: now - 3 * DAY, updatedBy: 'demo-owner', updatedByName: 'Ade' });
   const spare = img('old-banner', '#E8E8E3', '#9A9A92', 'dress', '');
   put('media/demo__old-banner', { publicId: spare.id, w: 1600, h: 2000, bytes: 410000, format: 'webp', alt: '', focus: spare.focus, src: spare.src, createdAt: now - 25 * DAY });
   return { docs };
@@ -178,8 +268,8 @@ export function createDemoBackend(kit) {
   try { state = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { state = null; }
   if (!state?.docs) state = seed(kit);
   for (const d of Object.values(state.docs)) {
-    for (const v of Object.values(d)) if (Array.isArray(v)) v.forEach((x) => { if (x?.src?.startsWith('blob:')) x.src = art('#E8E8E3', '#B9B9B2', 'dress'); });
-    if (d.src?.startsWith?.('blob:')) d.src = art('#E8E8E3', '#B9B9B2', 'dress');
+    for (const v of Object.values(d)) if (Array.isArray(v)) v.forEach((x) => { if (typeof x?.src === 'string' && x.src.startsWith('blob:')) x.src = art('#E8E8E3', '#B9B9B2', 'dress'); });
+    if (typeof d.src === 'string' && d.src.startsWith('blob:')) d.src = art('#E8E8E3', '#B9B9B2', 'dress');
   }
   let saveT;
   const persist = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} }, 150); };
@@ -237,10 +327,11 @@ export function createDemoBackend(kit) {
 
   let session = null;
   const UIDS = { owner: 'demo-owner', editor: 'demo-editor', super: 'demo-super' };
-  function makeSession(role) {
+  function makeSession(role, at = Date.now()) {
     const uid = UIDS[role] || UIDS.owner;
     const u = docs()[`users/${uid}`] || {};
     const claims = role === 'super' ? { role: 'super', super: true } : { role, publish: !!u.publish };
+    claims.auth_time = Math.floor(at / 1000);
     session = { uid, email: u.email, claims };
     return session;
   }
@@ -248,11 +339,11 @@ export function createDemoBackend(kit) {
   const auth = {
     async restore() {
       await wait();
-      try { const s = JSON.parse(localStorage.getItem(SESSION) || 'null'); return s ? makeSession(s.role) : null; } catch { return null; }
+      try { const s = JSON.parse(localStorage.getItem(SESSION) || 'null'); return s ? makeSession(s.role, s.at) : null; } catch { return null; }
     },
     async signIn(email, password, role = 'owner') {
       await wait(250);
-      try { localStorage.setItem(SESSION, JSON.stringify({ role })); } catch {}
+      try { localStorage.setItem(SESSION, JSON.stringify({ role, at: Date.now() })); } catch {}
       return makeSession(role);
     },
     async signOut() { session = null; localStorage.removeItem(SESSION); },
@@ -271,7 +362,8 @@ export function createDemoBackend(kit) {
     const p = plan();
     const entries = Object.fromEntries(typeKeys.map((t) => [t, inCol(t).map((path) => ({ id: idOf(path), ...docs()[path] }))]));
     const pageDocs = Object.fromEntries(Object.keys(pageDefs).map((k) => [k, docs()[`pages/${k}`] || {}]));
-    const { errors, live } = prepareContent({ plan: p, entries, pages: pageDocs, site: docs()['config/site'] || {}, settings: docs()['config/settings'] || {}, seo: docs()['config/seo'] || {}, kit });
+    const extra = Object.fromEntries(['theme', 'seasons', 'popups', 'forms', 'schema', 'meta', 'finder', 'cro'].map((n) => [n, docs()[`config/${n}`] || {}]));
+    const { errors, live } = prepareContent({ ...extra, plan: p, entries, pages: pageDocs, site: docs()['config/site'] || {}, settings: docs()['config/settings'] || {}, seo: docs()['config/seo'] || {}, tracking: docs()['config/tracking'] || {}, kit });
     const now = Date.now();
     if (errors.length) {
       docs()[`publishes/${id}`] = { ...docs()[`publishes/${id}`], status: 'failed', finishedAt: now, errors };
@@ -333,8 +425,37 @@ export function createDemoBackend(kit) {
       }
       fail('Unknown action');
     },
+    async crm({ action, field, value, id }) {
+      const c = session.claims;
+      const owner = c.super || c.role === 'owner';
+      if (action === 'resend') {
+        const row = docs()[`inbox/${id}`];
+        if (!row) fail('That message is not in the Inbox any more.', 404);
+        Object.assign(row, { crm: 'sent', crmKind: docs()['config/connections']?.crm?.kind || 'hubspot', crmNote: '', crmAt: Date.now() });
+        persist();
+        return { ok: true, status: 'sent', note: '' };
+      }
+      if (!owner) fail('Only the owner can change the CRM settings.', 403);
+      if (action === 'saveKey') {
+        const f = String(field || '').replace(/^crm\./, '');
+        const conn = (docs()['config/connections'] ||= {});
+        conn.crm ||= {};
+        if (!value) delete conn.crm[f];
+        else if (String(value).length < 8) fail('That key looks too short.', 400);
+        else conn.crm[f] = `…${String(value).slice(-4)}`;
+        persist();
+        return { hint: value ? conn.crm[f] : '' };
+      }
+      if (action === 'test') {
+        const kind = docs()['config/connections']?.crm?.kind;
+        if (!kind || kind === 'none') fail('Pick where leads should go and fill in its details first.', 400);
+        return { ok: true, status: 'sent', note: '' };
+      }
+      fail('Unknown action');
+    },
     async team({ action, email, name, uid, on }) {
       const c = session.claims;
+      if (action === 'signoutAll' && (!uid || uid === session.uid)) return { ok: true };
       if (!(c.super || c.role === 'owner')) fail('Only the owner can manage the team.', 403);
       const p = plan();
       const active = inCol('users').map(out).filter((u) => !u.hidden && u.active !== false);
@@ -348,6 +469,7 @@ export function createDemoBackend(kit) {
         return { uid: id, link };
       }
       if (action === 'resend') return { link };
+      if (action === 'signoutAll') return { ok: true };
       if (action === 'setPublish') { docs()[`users/${uid}`].publish = !!on; persist(); return { ok: true }; }
       if (action === 'remove') { delete docs()[`users/${uid}`]; persist(); return { ok: true }; }
       fail('Unknown action');

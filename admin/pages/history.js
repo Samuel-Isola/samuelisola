@@ -2,7 +2,7 @@ import { html, raw, setHtml, on } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { toast, confirmBox, askText } from '../core/ui.js';
 import { ago, dateTime, plural, fmt } from '../core/format.js';
-import { formatValue } from '../../shared/content.js';
+import { formatValue, shapeEntry } from '../../shared/content.js';
 
 const TABS = [['changes', 'Changes'], ['deleted', 'Deleted'], ['site', 'Site versions']];
 const VERB = { 'entry.update': 'edited', 'entry.restore': 'restored an earlier version of', 'entry.undelete': 'brought back', 'entry.delete': 'deleted', publish: '', 'site.rollback': '', 'entry.golive': '' };
@@ -22,6 +22,7 @@ export default async function history(page, ctx) {
 
   const current = new Map();
   for (const t of store.allowedTypes(true)) for (const e of await store.entries(t).catch(() => [])) current.set(`${t}/${e.id}`, e);
+  for (const a of acts) if (store.types[a.col] && a.before) a.before = shapeEntry(store.types[a.col], a.before);
   const diff = (a) => {
     const def = store.types[a.col];
     const now = current.get(`${a.col}/${a.id}`);
@@ -63,13 +64,15 @@ export default async function history(page, ctx) {
       const del = a.type === 'entry.delete';
       const ok = await confirmBox({
         title: del ? `Bring back ${a.title}?` : `Restore this version of ${a.title}?`,
-        body: del ? 'It comes back as it was when deleted.' : `It replaces what is there now${diff(a).length ? ` (${diff(a).join(', ')})` : ''}. The current version is kept here too.`,
+        body: del ? 'It comes back as it was when deleted.' : `It replaces what is there now${diff(a).length ? ` (${diff(a).join(', ')})` : ''}. Whether it shows on the website stays as it is, and the current version is kept here too.${current.get(`${a.col}/${a.id}`)?.goLiveAt ? ' This entry is waiting to go live on a date, so the restored version is what will be shown then.' : ''}`,
         ok: del ? 'Bring back' : 'Restore',
       });
       if (!ok) return;
       const before = { ...a.before };
-      if (before.status === 'live') before.status = del ? 'draft' : before.status;
       const now = current.get(`${a.col}/${a.id}`);
+      if (del && before.status === 'live') before.status = 'draft';
+      if (del) before.goLiveAt = null;
+      else if (now) Object.assign(before, { status: now.status, goLiveAt: now.goLiveAt ?? null });
       if (now && !del) await store.log('entry.update', { col: a.col, id: a.id, title: a.title, before: Object.fromEntries(Object.entries(now).filter(([k]) => k !== 'id')) });
       await store.restore({ ...a, before });
       toast(del ? `${a.title} is back as a draft.` : `${a.title} restored. Publish to show it on the site.`, { action: { label: 'Open the entry', run: () => ctx.nav(`#/edit/${a.col}/${a.id}`) } });

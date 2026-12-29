@@ -1,8 +1,9 @@
-import { html } from '../core/dom.js';
+import { html, setHtml } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { sectionForm } from '../core/section-form.js';
 import { imageUrl } from '../../shared/cloudinary.js';
 import { stuffingWarnings, defaultPageTitle, SHARE } from '../../shared/seo.js';
+import { seoHealth } from '../../shared/seo-health.js';
 
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
@@ -77,6 +78,7 @@ export default function seoPage(page, ctx) {
     doc,
     title: 'Search and sharing',
     intro: 'What Google and social apps show for your site: the title, the description, the small tab icon and the picture on shared links. Changes go live the next time you publish.',
+    top: html`<div class="narrow" data-health></div>`,
     save: (p) => store.saveConfig('seo', p),
     hidden: (p, v) => p.endsWith('.description') && p.startsWith('p_') && v['site.sameEverywhere'] !== false,
     note: (sKey, s) => (s.page
@@ -85,5 +87,31 @@ export default function seoPage(page, ctx) {
     below,
     live,
   });
+  drawHealth(page, ctx);
   return form.cleanup;
+}
+
+async function drawHealth(page, ctx) {
+  const { store, access } = ctx;
+  const host = page.querySelector('[data-health]');
+  if (!host) return;
+  const types = store.allowedTypes();
+  const [lists, media, meta] = await Promise.all([
+    Promise.all(types.map((t) => store.entries(t).catch(() => []))),
+    access.can('media') ? store.media().catch(() => []) : [],
+    store.doc('meta').catch(() => ({})),
+  ]);
+  if (!ctx.alive) return;
+  const r = seoHealth({
+    seo: store.seo, settings: store.settings, site: store.site, pageDefs: store.pageDefs,
+    types: Object.fromEntries(types.map((t) => [t, store.types[t]])),
+    entries: Object.fromEntries(types.map((t, i) => [t, lists[i]])),
+    media, meta: meta || {},
+  });
+  const todo = r.checks.filter((c) => c.level !== 'ok');
+  setHtml(host, html`<details class="card more" ${todo.some((c) => c.level === 'bad') ? 'open' : ''}>
+    <summary>Search health<span class="tiny muted">${todo.length ? `${r.passed} of ${r.total} checks pass, ${todo.length} to look at` : 'All checks pass'}</span></summary>
+    <ul class="health">${r.checks.map((c) => html`<li class="health-${c.level}">${icon(c.level === 'ok' ? 'checkCircle' : 'alert', 18)}<span class="grow">${c.text}${c.href && c.href !== '#/seo' ? html` <a href="${c.href}">${c.fix}</a>` : ''}</span></li>`)}</ul>
+    <p class="tiny muted">These checks cover what the admin can see. They do not promise a position in search results.</p>
+  </details>`);
 }

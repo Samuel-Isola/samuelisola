@@ -26,11 +26,12 @@ export async function authAdmin(env, method, body) {
 
 export const randomPassword = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(36)).join('').slice(0, 32);
 
-export async function ensureUser(env, email, name) {
+export async function ensureUser(env, email, name, { reset = false } = {}) {
   const found = await authAdmin(env, 'accounts:lookup', { email: [email] });
   const uid = found.users?.[0]?.localId;
   if (uid) {
-    await authAdmin(env, 'accounts:update', { localId: uid, disableUser: false, displayName: name });
+    const wipe = typeof reset === 'function' ? await reset(uid) : reset;
+    await authAdmin(env, 'accounts:update', { localId: uid, disableUser: false, displayName: name, ...(wipe ? { password: randomPassword(), validSince: String(Math.floor(Date.now() / 1000)) } : {}) });
     return uid;
   }
   return (await authAdmin(env, 'accounts', { email, displayName: name, password: randomPassword() })).localId;

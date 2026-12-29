@@ -1,3 +1,5 @@
+import { BAD_KEYS } from './safe.js';
+
 const OPS = {
   '==': 'EQUAL', '!=': 'NOT_EQUAL', '<': 'LESS_THAN', '<=': 'LESS_THAN_OR_EQUAL',
   '>': 'GREATER_THAN', '>=': 'GREATER_THAN_OR_EQUAL', 'array-contains': 'ARRAY_CONTAINS',
@@ -38,7 +40,7 @@ export function decode(v) {
 
 export function decodeFields(fields) {
   const out = {};
-  for (const [k, v] of Object.entries(fields || {})) out[k] = decode(v);
+  for (const [k, v] of Object.entries(fields || {})) if (k !== 'toString' && k !== 'valueOf' && k !== '__proto__') out[k] = decode(v);
   return out;
 }
 
@@ -50,6 +52,7 @@ function nest(patch) {
   const out = {};
   for (const [k, v] of Object.entries(patch)) {
     const parts = k.split('.');
+    if (parts.some((p) => BAD_KEYS.has(p))) continue;
     let o = out;
     parts.slice(0, -1).forEach((p) => { o = o[p] = o[p] && typeof o[p] === 'object' ? o[p] : {}; });
     o[parts[parts.length - 1]] = v;
@@ -80,7 +83,10 @@ export function createFirestore({ projectId, getToken, fetchImpl }) {
   const doFetch = fetchImpl || ((...a) => fetch(...a));
   const base = `projects/${projectId}/databases/(default)/documents`;
   const root = `https://firestore.googleapis.com/v1/${base}`;
-  const encPath = (p) => p.split('/').map(encodeURIComponent).join('/');
+  const encPath = (p) => p.split('/').map((s) => {
+    if (!s || s === '.' || s === '..') throw new Error('That address is not allowed.');
+    return encodeURIComponent(s);
+  }).join('/');
   const docName = (p) => `${base}/${p}`;
 
   async function call(method, url, body) {
@@ -181,10 +187,12 @@ export function createFirestore({ projectId, getToken, fetchImpl }) {
       return Number(rows?.[0]?.result?.aggregateFields?.n?.integerValue || 0);
     },
     async commit(writes) {
-      if (!writes.length) return;
+      const results = [];
       for (let i = 0; i < writes.length; i += 500) {
-        await call('POST', `${root}:commit`, { writes: writes.slice(i, i + 500).map(toWrite) });
+        const r = await call('POST', `${root}:commit`, { writes: writes.slice(i, i + 500).map(toWrite) });
+        results.push(...(r?.writeResults || []).map((w) => (w?.transformResults || []).map(decode)));
       }
+      return results;
     },
   };
 }

@@ -41,7 +41,7 @@ const JWKS = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@sys
 let keys = { at: 0, list: [] };
 async function signingKey(kid) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (!keys.list.length || Date.now() - keys.at > 3600000 || attempt === 1) {
+    if (!keys.list.length || Date.now() - keys.at > 3600000 || (attempt === 1 && Date.now() - keys.at > 60000)) {
       const r = await fetch(JWKS);
       keys = { at: Date.now(), list: (await r.json()).keys || [] };
     }
@@ -63,7 +63,7 @@ export async function verifyIdToken(token, projectId) {
     const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, fromB64url(s), enc.encode(`${h}.${p}`));
     const now = Date.now() / 1000;
     if (!ok || c.aud !== projectId || c.iss !== `https://securetoken.google.com/${projectId}` || !c.sub || c.exp < now - 30 || c.iat > now + 60) return null;
-    return { uid: c.sub, email: c.email || '', role: c.role || '', super: c.super === true, publish: c.publish === true };
+    return { uid: c.sub, email: c.email || '', role: c.role || '', super: c.super === true, publish: c.publish === true, authTime: Number(c.auth_time) || 0 };
   } catch {
     return null;
   }
