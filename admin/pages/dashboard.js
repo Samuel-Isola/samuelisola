@@ -11,7 +11,7 @@ import { installState, install, nudgeHidden, hideNudge, HOW } from '../core/inst
 const DAY = 86400000;
 const lc = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 
-const SETTINGS_HREF = { site: '#/site', settings: '#/settings', seo: '#/seo' };
+const SETTINGS_HREF = { site: '#/site', settings: '#/settings', seo: '#/seo', tests: '#/tests', questions: '#/questions', personas: '#/personas' };
 const errorHref = (er) => (er.type && er.id ? `#/edit/${er.type}/${er.id}` : er.page ? `#/pages/${er.page}` : er.settings ? SETTINGS_HREF[er.settings] || '#/site' : '');
 
 export default async function dashboard(page, ctx) {

@@ -12,7 +12,7 @@ service cloud.firestore {
     function isStaff() { return (role() in ['owner', 'editor'] && fresh() && notSignedOut() && switchedOn()) || isSuper(); }
     function plan() { return get(/databases/$(database)/documents/config/plan).data; }
     function tierRank() { return plan().get('tier', 'starter') == 'pro' ? 2 : (plan().get('tier', 'starter') == 'growth' ? 1 : 0); }
-    function has(f) { return isSuper() || plan().get('features', {}).get(f, tierRank() >= {'entries': 0, 'pages': 0, 'site': 0, 'seo': 0, 'photoPrep': 0, 'csv': 0, 'team': 0, 'tracking': 0, 'directPublish': 0, 'allTypes': 1, 'media': 1, 'inbox': 1, 'crm': 1, 'insights': 1, 'design': 1, 'seasons': 1, 'popups': 1, 'forms': 1, 'advanced': 2, 'experiments': 2, 'history': 2, 'activity': 2, 'schedule': 2}.get(f, 2)) == true; }
+    function has(f) { return isSuper() || plan().get('features', {}).get(f, tierRank() >= {'entries': 0, 'pages': 0, 'site': 0, 'seo': 0, 'photoPrep': 0, 'csv': 0, 'team': 0, 'tracking': 0, 'directPublish': 0, 'allTypes': 1, 'media': 1, 'inbox': 1, 'crm': 1, 'insights': 1, 'design': 1, 'seasons': 1, 'popups': 1, 'links': 1, 'reviews': 1, 'report': 1, 'questions': 1, 'forms': 1, 'advanced': 2, 'experiments': 2, 'abtests': 2, 'personas': 2, 'history': 2, 'activity': 2, 'schedule': 2}.get(f, 2)) == true; }
     function paused() { return !isSuper() && plan().get('maintenance', {}).get('on', false) == true; }
     function canWrite() { return isStaff() && !paused(); }
     function canPublish() { return isOwner() || (role() == 'editor' && request.auth.token.get('publish', false) == true && has('directPublish')); }
@@ -375,6 +375,34 @@ service cloud.firestore {
         && listMax('funnels', 4) && listMax('changes', 100) && mapMax('spend', 36);
     }
 
+    match /config/personas {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('personas') && stamped() && onlyKeys(['items']) && listMax('items', 8);
+    }
+
+    match /config/reviews {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('reviews') && stamped() && onlyKeys(['items']) && listMax('items', 60);
+    }
+
+    match /config/links {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('links') && stamped() && onlyKeys(['items']) && listMax('items', 40);
+    }
+
+    match /config/surveys {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('questions') && stamped() && onlyKeys(['items']) && listMax('items', 8);
+    }
+    match /answers/{id} {
+      allow read: if isStaff() && has('questions');
+      allow delete: if isOwner() && has('questions');
+    }
+    match /config/experiments {
+      allow read: if isStaff() && has('abtests');
+      allow create, update: if isOwner() && !paused() && has('abtests') && stamped() && onlyKeys(['tests']) && listMax('tests', 30);
+    }
+
     match /versions/{id} {
       allow read: if isStaff();
       allow create: if isOwner() && !paused()
@@ -393,10 +421,12 @@ service cloud.firestore {
     match /inbox/{id} {
       allow read: if isStaff() && has('inbox');
       allow update: if canWrite() && has('inbox')
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledBy', 'handledAt', 'stage', 'notes'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledBy', 'handledAt', 'stage', 'notes', 'sale', 'saleAt'])
         && request.resource.data.status in ['new', 'replied', 'done']
         && request.resource.data.get('stage', 'new') in ['new', 'reviewing', 'shortlisted', 'accepted', 'declined']
         && request.resource.data.get('notes', '') is string && request.resource.data.get('notes', '').size() <= 2000
+        && (request.resource.data.get('sale', null) == null || (request.resource.data.sale is number && request.resource.data.sale >= 0 && request.resource.data.sale <= 1000000000000))
+        && (request.resource.data.get('saleAt', null) == null || request.resource.data.saleAt is number)
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['handledBy']) || mine(request.resource.data.handledBy));
       allow delete: if isOwner() && has('inbox');
     }

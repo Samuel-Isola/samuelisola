@@ -5,7 +5,7 @@ import { resolvePlan, allowedTypes } from '../shared/plans.js';
 import { prepareContent, contentFiles } from '../shared/publish-check.js';
 
 const OUT = process.env.CONTENT_DIR ? new URL(`file://${process.env.CONTENT_DIR.replace(/\/?$/, '/')}`) : new URL('../content/', import.meta.url);
-const EXTRA_DOCS = ['theme', 'seasons', 'popups', 'forms', 'schema', 'meta', 'finder', 'cro'];
+const EXTRA_DOCS = ['theme', 'seasons', 'popups', 'forms', 'schema', 'meta', 'finder', 'cro', 'experiments', 'surveys', 'personas', 'reviews'];
 const write = (name, data) => writeFile(new URL(name, OUT), JSON.stringify(data, null, 1));
 
 async function main() {

@@ -1,6 +1,6 @@
 import { pages } from './schema.js';
 
-export const DESIGN_DOCS = ['theme', 'seasons', 'popups', 'forms', 'schema', 'meta', 'finder', 'cro'];
+export const DESIGN_DOCS = ['theme', 'seasons', 'popups', 'forms', 'schema', 'meta', 'finder', 'cro', 'surveys', 'personas', 'reviews'];
 export const VERSION_DOCS = ['site', 'settings', 'seo', ...DESIGN_DOCS];
 const STAMPS = ['id', 'updatedAt', 'updatedBy', 'updatedByName', '_live', 'care'];
 

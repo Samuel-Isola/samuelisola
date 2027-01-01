@@ -198,7 +198,9 @@ async function editor(page, ctx, { applications, write, id }) {
     try: async () => { await saver.flush(); ctx.nav(`#/preview?apply=${app.id}`); },
     remove: async () => {
       if (!(await confirmBox({ title: `Delete ${app.title || 'this form'}?`, body: 'Its page leaves the website at the next publish. Answers already in your Inbox stay.', ok: 'Delete', danger: true }))) return;
-      applications.splice(applications.indexOf(app), 1);
+      const at = applications.indexOf(app);
+      if (at < 0) return;
+      applications.splice(at, 1);
       await write();
       ctx.guard(async () => true);
       ctx.nav('#/forms');

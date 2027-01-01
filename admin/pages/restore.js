@@ -4,9 +4,10 @@ import { toast, confirmBox, askText, sheet } from '../core/ui.js';
 import { ago, dateTime } from '../core/format.js';
 
 const PARTS = [
-  ['Everything', 'Page text, design, popups, forms and settings', null],
+  ['Everything', 'Page text, design, popups, forms, questions, personas and settings', null],
   ['Colours, fonts and seasons', 'The look of the website', ['theme', 'seasons']],
-  ['Popups and forms', '', ['popups', 'forms']],
+  ['Popups, forms and questions', '', ['popups', 'forms', 'surveys']],
+  ['Personas', 'Wording for each audience', ['personas']],
   ['Page text', '', ['pages']],
   ['Site info and settings', 'Contacts, hours, search and sharing', ['site', 'settings', 'seo']],
   ['Smart finder, schema and meta', 'The advanced changes', ['finder', 'schema', 'meta']],
@@ -45,7 +46,7 @@ export default async function restorePage(page, ctx) {
     if (ctx.alive) draw();
   };
   const restore = async (v, label, parts) => {
-    if (!(await confirmBox({ title: `Go back to "${v.label}"?`, body: `${parts ? label : 'Everything listed'} returns to how it was then. What you have now is saved first, so you can undo this.`, ok: 'Go back' }))) return;
+    if (!(await confirmBox({ title: `Go back to "${v.label}"?`, body: `${parts ? label : 'Everything listed'} returns to how it was then. What you have now is saved first, so you can undo this.${(!parts || parts.includes('pages')) && store.plan.features.abtests ? ' A running test is stopped.' : ''}`, ok: 'Go back' }))) return;
     const n = await store.restoreVersion(v, parts);
     toast(n ? 'Done. Publish to show it on the website.' : 'Nothing was different, so nothing changed.');
     await reload();

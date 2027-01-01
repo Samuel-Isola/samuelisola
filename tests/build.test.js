@@ -42,7 +42,7 @@ test('build: good content becomes JSON files, then the publish is marked live', 
   await import('../scripts/build-content.js?ok');
   const files = (await readdir(dir)).sort();
   const counts = typeKeys.some((k) => types[k].publicCounts) ? ['counts.json'] : [];
-  assert.deepEqual(files, [...typeKeys.map((k) => `${k}.json`), ...counts, 'meta.json', 'pages.json', 'seo.json', 'settings.json', 'site.json', 'tags.json', 'advanced.json', 'forms.json', 'funnels.json', 'popups.json', 'seasons.json', 'theme.json'].sort());
+  assert.deepEqual(files, [...typeKeys.map((k) => `${k}.json`), ...counts, 'meta.json', 'pages.json', 'seo.json', 'settings.json', 'site.json', 'tags.json', 'advanced.json', 'experiments.json', 'surveys.json', 'personas.json', 'customer-reviews.json', 'forms.json', 'funnels.json', 'popups.json', 'seasons.json', 'theme.json'].sort());
   assert.equal(JSON.parse(await readFile(join(dir, 'tags.json'), 'utf8')), null, 'no tracking set up means nothing is added to the site');
   const items = JSON.parse(await readFile(join(dir, `${mainType}.json`), 'utf8'));
   assert.deepEqual(items.map((i) => i.id), ['a'], 'drafts stay off the site');

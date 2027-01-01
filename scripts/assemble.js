@@ -1,11 +1,12 @@
 import { cp, rm, readFile, writeFile, stat, readdir } from 'node:fs/promises';
 import { injectHead, injectTags, injectPreview, pageKeyOf } from '../shared/head.js';
-import { loadExtras, rewriteText, headExtras, addRuntime, writeSiteFiles } from './_site-extras.js';
+import { loadExtras, rewriteText, headExtras, addRuntime, addPersonas, writeSiteFiles } from './_site-extras.js';
 import { tagsPrelude } from '../shared/tracking.js';
 import { adminManifest, appIcons, brandAdminHtml } from '../shared/pwa.js';
 import { loadEnv } from './_env.js';
 import { scopeSiteRules } from './_headers.js';
 import { buildDetailPages } from './_detail.js';
+import { loadTests, addTest } from './_tests.js';
 import { types } from '../shared/schema.js';
 
 const root = new URL('../', import.meta.url);
@@ -36,13 +37,16 @@ async function htmlFiles(dir, rel = '') {
 const settingsDoc = await readFile(new URL('settings.json', contentDir), 'utf8').then(JSON.parse, () => null);
 const meta = await readFile(new URL('meta.json', contentDir), 'utf8').then(JSON.parse, () => null);
 const extras = await loadExtras(contentDir);
+const allPages = await htmlFiles(dist);
 const templates = new Set(Object.values(types).map((t) => t.detail?.template).filter(Boolean));
+const tests = await loadTests(contentDir, allPages, templates);
+let testPlaced = false;
 const indexable = [];
 const tags = await readFile(new URL('tags.json', contentDir), 'utf8').then(JSON.parse, () => null);
 if (tags && typeof tags === 'object') await writeFile(new URL('kit-tags-config.js', dist), tagsPrelude(tags));
 let tagged = 0;
 let tracked = 0;
-for (const rel of await htmlFiles(dist)) {
+for (const rel of allPages) {
   const file = new URL(rel, dist);
   const text = await readFile(file, 'utf8');
   let next = rewriteText(extras, rel, text);
@@ -55,18 +59,21 @@ for (const rel of await htmlFiles(dist)) {
     next = injectHead(next, headExtras(extras, key, { ...head, url }, { settings: settingsDoc || {}, html: next }));
     tagged++;
   }
-  if (rel !== '404.html' && !templates.has(rel) && !extras.meta.pages[key]?.noindex && !/<meta\s+name=["']robots["'][^>]*noindex/i.test(next)) indexable.push(path);
+  next = addTest(tests, next, { rel, key, base: settingsDoc?.url });
+  if (next.includes('/site-snippets/kit-ab.js')) testPlaced = true;
+  if (rel !== '404.html' && !templates.has(rel) && !tests.copies.has(rel) && !extras.meta.pages[key]?.noindex && !/<meta\s+name=["']robots["'][^>]*noindex/i.test(next)) indexable.push(path);
   if (tags) {
     const withTags = injectTags(next);
     if (withTags !== next) tracked++;
     next = withTags;
   }
-  next = injectPreview(addRuntime(extras, next, { cloudName: meta?.cloudName }));
+  next = injectPreview(addPersonas(extras, addRuntime(extras, next, { cloudName: meta?.cloudName }), rel));
   if (next !== text) await writeFile(file, next);
 }
+if (tests.run && !testPlaced) console.warn(`Test "${tests.run.id}" is not running on the website: no page is named "${tests.run.page}" in its kit-page tag.`);
 await writeSiteFiles(extras, { dist, settings: settingsDoc, indexable, publishedAt: meta?.publishedAt });
 const detail = await buildDetailPages({ types, dist, contentDir, seo, settings: settingsDoc, meta, schema: extras.schema });
-for (const m of extras.missing) console.warn(`Smart finder: the text "${m.text.slice(0, 60)}" is no longer on ${m.page}, so that change was skipped.`);
+for (const m of extras.missing) console.warn(`Wording change: the text "${m.text.slice(0, 60)}" is no longer on ${m.page}, so that change was skipped.`);
 if (settingsDoc?.name && (await exists(new URL('admin/index.html', dist)))) {
   const icons = appIcons(seo?.favicon, meta?.cloudName);
   await writeFile(new URL('admin/manifest.webmanifest', dist), JSON.stringify(adminManifest({ name: settingsDoc.name, language: settingsDoc.language, icons }), null, 1));

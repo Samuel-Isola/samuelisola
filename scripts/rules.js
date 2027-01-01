@@ -237,6 +237,34 @@ ${pageKeys.map((k) => `    function validPage_${k}(d) {
         && listMax('funnels', 4) && listMax('changes', 100) && mapMax('spend', 36);
     }
 
+    match /config/personas {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('personas') && stamped() && onlyKeys(['items']) && listMax('items', 8);
+    }
+
+    match /config/reviews {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('reviews') && stamped() && onlyKeys(['items']) && listMax('items', 60);
+    }
+
+    match /config/links {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('links') && stamped() && onlyKeys(['items']) && listMax('items', 40);
+    }
+
+    match /config/surveys {
+      allow read: if isStaff();
+      allow create, update: if isOwner() && !paused() && has('questions') && stamped() && onlyKeys(['items']) && listMax('items', 8);
+    }
+    match /answers/{id} {
+      allow read: if isStaff() && has('questions');
+      allow delete: if isOwner() && has('questions');
+    }
+    match /config/experiments {
+      allow read: if isStaff() && has('abtests');
+      allow create, update: if isOwner() && !paused() && has('abtests') && stamped() && onlyKeys(['tests']) && listMax('tests', 30);
+    }
+
     match /versions/{id} {
       allow read: if isStaff();
       allow create: if isOwner() && !paused()
@@ -255,10 +283,12 @@ ${pageKeys.map((k) => `    function validPage_${k}(d) {
     match /inbox/{id} {
       allow read: if isStaff() && has('inbox');
       allow update: if canWrite() && has('inbox')
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledBy', 'handledAt', 'stage', 'notes'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledBy', 'handledAt', 'stage', 'notes', 'sale', 'saleAt'])
         && request.resource.data.status in ['new', 'replied', 'done']
         && request.resource.data.get('stage', 'new') in ${q(STAGES.map((s) => s.value))}
         && request.resource.data.get('notes', '') is string && request.resource.data.get('notes', '').size() <= 2000
+        && (request.resource.data.get('sale', null) == null || (request.resource.data.sale is number && request.resource.data.sale >= 0 && request.resource.data.sale <= 1000000000000))
+        && (request.resource.data.get('saleAt', null) == null || request.resource.data.saleAt is number)
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['handledBy']) || mine(request.resource.data.handledBy));
       allow delete: if isOwner() && has('inbox');
     }

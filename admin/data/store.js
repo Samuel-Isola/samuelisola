@@ -8,6 +8,8 @@ import { trackingDef } from '../../shared/tracking.js';
 import { connectionsDef } from '../../shared/connections.js';
 import { configureFormat } from '../core/format.js';
 import { safeId } from '../../shared/safe.js';
+import { cleanTests, runningTest } from '../../shared/experiments.js';
+import { dayKey } from '../../shared/locale.js';
 
 const BRAND = 'kit:brand';
 export function cachedBrand() {
@@ -16,7 +18,7 @@ export function cachedBrand() {
 
 export { DESIGN_DOCS };
 export const STARTING_POINT = 'starting-point';
-const PENDING_DOCS = [['theme', 'Colours and fonts', '#/design'], ['seasons', 'Seasonal looks', '#/seasons'], ['popups', 'Popups', '#/popups'], ['forms', 'Forms', '#/forms'], ['schema', 'Schema', '#/schema'], ['meta', 'Meta tags', '#/schema'], ['finder', 'Smart finder', '#/finder']];
+const PENDING_DOCS = [['theme', 'Colours and fonts', '#/design'], ['seasons', 'Seasonal looks', '#/seasons'], ['popups', 'Popups', '#/popups'], ['surveys', 'Questions', '#/questions'], ['personas', 'Personas', '#/personas'], ['reviews', 'Customer reviews', '#/reviews'], ['forms', 'Forms', '#/forms'], ['schema', 'Schema', '#/schema'], ['meta', 'Meta tags', '#/schema'], ['finder', 'Smart finder', '#/finder'], ['experiments', 'Tests', '#/tests']];
 const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => [k, stable(v[k])])) : v);
 const same = (a, b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
 
@@ -345,6 +347,13 @@ export function createStore(backend, kit) {
     inbox({ fresh } = {}) {
       return cached('inbox', () => db.query('inbox', { orderBy: [['createdAt', 'desc']], limit: 150 }), fresh);
     },
+    async reviews() {
+      const rows = await db.query('inbox', { orderBy: [['reviewAt', 'desc']], limit: 300 });
+      return rows.filter((m) => m.type === 'review');
+    },
+    inboxSince(since) {
+      return db.query('inbox', { where: [['createdAt', '>=', since]], orderBy: [['createdAt', 'desc']], limit: 2000 });
+    },
     newCount() { return db.count('inbox', { where: [['status', '==', 'new']] }); },
     async signups(itemId) {
       const rows = await db.query('inbox', { where: [itemId ? ['itemId', '==', itemId] : ['type', 'in', ['signup', 'application']]], limit: 2000 });
@@ -378,6 +387,14 @@ export function createStore(backend, kit) {
       return cached(`insights:${fromDay}`, () => db.query('insights', { where: [['date', '>=', fromDay]], orderBy: [['date', 'asc']] }));
     },
 
+    answers(since) {
+      return db.query('answers', { where: [['createdAt', '>=', since]], orderBy: [['createdAt', 'desc']], limit: 2000 });
+    },
+    async removeAnswers(ids) {
+      store.guard();
+      for (let i = 0; i < ids.length; i += 200) await db.commit(ids.slice(i, i + 200).map((id) => ({ op: 'delete', path: `answers/${id}` })));
+    },
+
     users({ fresh } = {}) {
       return cached('users', () => db.list('users').then((l) => l.filter((u) => !u.hidden && u.active !== false).sort((a, b) => (a.role === 'owner' ? -1 : 1) - (b.role === 'owner' ? -1 : 1) || (a.createdAt || 0) - (b.createdAt || 0))), fresh);
     },
@@ -391,7 +408,7 @@ export function createStore(backend, kit) {
     doc(name, { fresh } = {}) { return cached(`doc:${name}`, () => db.get(`config/${name}`).then((d) => d || {}), fresh); },
     async saveDoc(name, patch) {
       store.guard();
-      if (!DESIGN_DOCS.includes(name)) throw new Error('Unknown settings.');
+      if (!DESIGN_DOCS.includes(name) && !['experiments', 'links'].includes(name)) throw new Error('Unknown settings.');
       const data = store.stamp(patch);
       await db.update(`config/${name}`, data);
       const doc = await store.doc(name);
@@ -452,6 +469,13 @@ export function createStore(backend, kit) {
         if (!want(name) || !wanted[name]) continue;
         if (!DESIGN_DOCS.includes(name) && !filled(wanted[name])) continue;
         replace(`config/${name}`, wanted[name], now[name]);
+      }
+      if (want('pages') && store.plan.features.abtests) {
+        const current = await db.get('config/experiments').catch(() => null);
+        if (runningTest(current || {})) {
+          const tests = cleanTests(current).map((t) => (t.status === 'running' ? { ...t, status: 'stopped', stoppedOn: dayKey(Date.now(), store.settings.timezone), ended: 'early' } : t));
+          writes.push({ op: 'update', path: 'config/experiments', data: store.stamp({ tests }) });
+        }
       }
       if (writes.length) await db.commit(writes);
       cache.clear();

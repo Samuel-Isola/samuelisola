@@ -22,7 +22,8 @@
   function source() {
     var q = new URLSearchParams(location.search).get('utm_source');
     var r = '';
-    try { r = document.referrer ? new URL(document.referrer).hostname : ''; } catch (e) {}
+    var from = typeof window.kitRef === 'string' ? window.kitRef : document.referrer;
+    try { r = from ? new URL(from).hostname : ''; } catch (e) {}
     if (r === location.hostname) return '';
     var s = (q || r).toLowerCase();
     if (!s) return 'direct';
@@ -35,13 +36,40 @@
   var b = document.body;
   var path = location.pathname.replace(/index\.html$/, '').replace(/\.html$/, '').replace(/\/+$/, '');
   var page = (b && b.dataset.page) || path.split('/').pop() || 'home';
+  var from = source();
   var me = read('kit:s');
   var landing = !me;
   if (!me) {
     var back = false;
     try { back = !!localStorage.getItem('kit:visited'); localStorage.setItem('kit:visited', '1'); } catch (e) {}
-    me = { d: window.matchMedia && matchMedia('(max-width: 760px)').matches ? 'phone' : 'computer', s: source() || 'direct', v: back ? 'return' : 'new', l: page, e: 0, f: {} };
+    me = { d: window.matchMedia && matchMedia('(max-width: 760px)').matches ? 'phone' : 'computer', s: from || 'direct', v: back ? 'return' : 'new', l: page, e: 0, f: {} };
     write('kit:s', me);
+  }
+
+  var params = new URLSearchParams(location.search);
+  var via = String(params.get('via') || '').toLowerCase();
+  if (!/^[a-z0-9-]{1,24}$/.test(via)) via = '';
+  function kept() {
+    try {
+      var k = JSON.parse(localStorage.getItem('kit:from') || 'null');
+      return k && Date.now() - k.at < 30 * 86400000 ? k : null;
+    } catch (e) { return null; }
+  }
+  function keep(k) { try { localStorage.setItem('kit:from', JSON.stringify(k)); } catch (e) {} }
+  if (via || (from && from !== 'direct')) {
+    var was = kept();
+    keep({ s: from || 'direct', v: via, at: Date.now(), w: was && was.v === via ? was.w : 0 });
+  }
+  window.kitFrom = function () {
+    var k = kept();
+    return { src: (k && k.s) || me.s, via: (k && k.v) || '', persona: window.kitPersona || '' };
+  };
+  function linkWon() {
+    var k = kept();
+    if (!counting || !k || !k.v || k.w) return;
+    k.w = 1;
+    keep(k);
+    send({ e: 'ln', c: k.v, a: 'win' });
   }
 
   var funnels = null;
@@ -52,7 +80,38 @@
     if (kind === 'scroll') return value >= Number(step.value || 50);
     return !step.value || step.value === value;
   }
+  function tests(change) {
+    var all;
+    try { all = JSON.parse(localStorage.getItem('kit:ab') || 'null'); } catch (e) { return; }
+    if (!all) return;
+    var dirty = false;
+    Object.keys(all).forEach(function (id) {
+      var event = all[id] && change(all[id]);
+      if (event) { dirty = true; send({ e: 'ab', t: id, v: all[id].v, a: event }); }
+    });
+    if (dirty) { try { localStorage.setItem('kit:ab', JSON.stringify(all)); } catch (e) {} }
+  }
+  function persona(change) {
+    var mine;
+    try { mine = JSON.parse(localStorage.getItem('kit:persona') || 'null'); } catch (e) { return; }
+    if (!mine || mine.id !== window.kitPersona) return;
+    var event = change(mine);
+    if (!event) return;
+    send({ e: 'ps', i: mine.id, a: event });
+    try { localStorage.setItem('kit:persona', JSON.stringify(mine)); } catch (e) {}
+  }
+  window.kitAbCount = function () {
+    if (counting && !window.kitPersona) tests(function (t) { if (t.seen && !t.sent) { t.sent = 1; return 'see'; } });
+  };
+  function won(signals) {
+    if (signals.some(function (s) { return s[0] === 'lead'; })) linkWon();
+    if (counting && window.kitPersona && signals.some(function (s) { return s[0] === 'lead'; })) persona(function (p) { if (p.sent && !p.won) { p.won = 1; return 'win'; } });
+    if (counting && !window.kitPersona) tests(function (t) {
+      if (t.seen && !t.won && t.g && signals.some(function (s) { return matches(t.g, s); })) { t.won = 1; return 'win'; }
+    });
+  }
   function apply(signals) {
+    won(signals);
     if (!funnels) return queue.push(signals);
     funnels.forEach(function (f) {
       var reached = me.f[f.id] === undefined ? -1 : me.f[f.id];
@@ -80,7 +139,10 @@
     if (body.e === 'popup' && body.a !== 'view' && body.a !== 'close') engaged();
   };
 
-  send({ e: 'view', p: page, s: source(), d: me.d, v: me.v, land: landing });
+  send({ e: 'view', p: page, s: from, d: me.d, v: me.v, land: landing });
+  window.kitAbCount();
+  if (via && !read('kit:via:' + via)) { write('kit:via:' + via, 1); send({ e: 'ln', c: via, a: 'see' }); }
+  if (counting) persona(function (p) { if (!p.sent) { p.sent = 1; return 'see'; } });
   fetch('/content/funnels.json').then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; }).then(function (list) {
     funnels = Array.isArray(list) ? list : [];
     apply([['view', page]]);
@@ -145,6 +207,8 @@
     if (a.dataset.press) { send({ e: 'press', n: a.dataset.press }); signals.push(['click', a.dataset.press]); }
     if (a.dataset.cta || /\b(btn|button|cta)\b/i.test(a.className)) {
       var name = slug(a.dataset.cta || (a.dataset.item ? 'item-button' : a.textContent));
+      var words = window.kitAbWords;
+      if (words && name === slug(words[0]) && slug(words[1]) === words[2]) name = words[2];
       if (name && !a.closest('form')) { send({ e: 'cta', n: name }); signals.push(['click', name]); engaged(); }
     }
     if (signals.length) apply(signals);

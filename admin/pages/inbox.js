@@ -1,18 +1,24 @@
 import { html, setHtml, on, download } from '../core/dom.js';
 import { objectsToCsv, safeCell } from '../../shared/csv.js';
 import { icon } from '../core/icons.js';
-import { toast, copyText } from '../core/ui.js';
+import { toast, copyText, askText } from '../core/ui.js';
 import { makerLink, replyLinks } from '../core/contact-ui.js';
-import { ago, dateTime, dayKey } from '../core/format.js';
+import { ago, dateTime, dayKey, money, moneySymbol } from '../core/format.js';
+import { salesCard, SALES_DAYS } from '../core/sales.js';
+import { cleanLinks, cleanFrom, salesSummary, wasSold, readAmount, SOURCE_LABEL } from '../../shared/links.js';
+import { cleanPersonas } from '../../shared/personas.js';
+import { stars } from '../../shared/reviews.js';
+import { channelsFor, contactHref, CHANNEL_ICON } from '../../shared/contact.js';
 import { FEATURES, TIER_LABEL, tierFor } from '../../shared/plans.js';
 import { CRMS } from '../../shared/connections.js';
 import { STAGES } from '../../shared/forms.js';
 
-const TYPE_LABEL = { order: 'Order', bulk: 'Bulk order', enquiry: 'Enquiry', signup: 'Sign-up', application: 'Application', popup: 'Popup sign-up' };
+const TYPE_LABEL = { order: 'Order', bulk: 'Bulk order', enquiry: 'Enquiry', signup: 'Sign-up', application: 'Application', popup: 'Popup sign-up', review: 'Review' };
 const WITH_ANSWERS = ['signup', 'application'];
 const STAGE_LABEL = Object.fromEntries(STAGES.map((s) => [s.value, s.label]));
 const PREFERS = { whatsapp: 'WhatsApp', call: 'a phone call', sms: 'a text message', email: 'email' };
-const FILTERS = [['new', 'New'], ['replied', 'Replied'], ['done', 'Done'], ['all', 'All']];
+const FILTERS = [['new', 'New'], ['replied', 'Replied'], ['done', 'Done'], ['bought', 'Bought'], ['all', 'All']];
+const inFilter = (m, k) => k === 'all' || (k === 'bought' ? wasSold(m) : (m.status || 'new') === k);
 
 export default async function inbox(page, ctx) {
   const { store, access, kit } = ctx;
@@ -36,11 +42,35 @@ export default async function inbox(page, ctx) {
     return;
   }
 
-  const list = await store.inbox({ fresh: true });
+  const [list, linkDoc, personaDoc] = await Promise.all([
+    store.inbox({ fresh: true }),
+    access.can('links') ? store.doc('links').catch(() => ({})) : {},
+    access.can('personas') ? store.doc('personas').catch(() => ({})) : {},
+  ]);
   if (!ctx.alive) return;
+  const links = cleanLinks(linkDoc).items;
+  const linkName = new Map(links.map((l) => [l.code, l.name]));
+  const personaName = new Map(cleanPersonas(personaDoc).items.map((p) => [p.id, p.name]));
+  let older = null;
+  const reviewAsk = (m) => {
+    if (!access.can('reviews') || m.type === 'review' || !(wasSold(m) || m.status === 'done')) return '';
+    const channel = channelsFor(m).find((c) => c !== 'call');
+    if (!channel) return '';
+    const url = `${String(store.settings.url || location.origin).replace(/\/*$/, '/')}review/${m.item ? `?item=${encodeURIComponent(m.item)}` : ''}`;
+    const who = String(m.name || '').split(' ')[0];
+    const text = `Hi${who ? ` ${who}` : ''}, thank you for choosing ${store.settings.name || 'us'}. Would you leave a short review? It takes a minute: ${url}`;
+    return html`<a class="btn btn-sm" href="${contactHref(channel, m, { text, subject: 'How was it?' })}" target="_blank" rel="noopener">${icon(CHANNEL_ICON[channel], 16)} Ask for a review</a>`;
+  };
+  const cameFrom = (m) => {
+    const from = cleanFrom(m);
+    return [
+      linkName.has(from.via) ? `the link "${linkName.get(from.via)}"` : SOURCE_LABEL[from.src],
+      personaName.has(from.persona) && `${personaName.get(from.persona)} persona`,
+    ].filter(Boolean).join(' · ');
+  };
   const state = { filter: ctx.query.get('f') || (list.some((m) => m.status === 'new') ? 'new' : 'all'), event: ctx.query.get('signup') || '' };
 
-  const head = (m) => WITH_ANSWERS.includes(m.type) ? m.item || TYPE_LABEL[m.type] : [m.item, m.size && `Size ${m.size}`, m.qty > 1 && `${m.qty} pieces`].filter(Boolean).join(' · ') || TYPE_LABEL[m.type] || 'Message';
+  const head = (m) => m.type === 'review' ? stars(Math.max(1, Math.min(5, Math.round(m.rating) || 1))) : WITH_ANSWERS.includes(m.type) ? m.item || TYPE_LABEL[m.type] : [m.item, m.size && `Size ${m.size}`, m.qty > 1 && `${m.qty} pieces`].filter(Boolean).join(' · ') || TYPE_LABEL[m.type] || 'Message';
   const first = (name) => String(name || '').split(/\s+/)[0] || 'there';
   const replyText = (m) => {
     const biz = store.settings.name;
@@ -88,8 +118,8 @@ export default async function inbox(page, ctx) {
     const found = events();
     if (state.event && state.event !== '*' && !found.some(([id]) => id === state.event)) state.event = '';
     const pool = !state.event ? list : list.filter((m) => WITH_ANSWERS.includes(m.type) && (state.event === '*' || m.itemId === state.event));
-    const counts = Object.fromEntries(FILTERS.map(([k]) => [k, k === 'all' ? pool.length : pool.filter((m) => (m.status || 'new') === k).length]));
-    const rows = pool.filter((m) => state.filter === 'all' || (m.status || 'new') === state.filter);
+    const counts = Object.fromEntries(FILTERS.map(([k]) => [k, pool.filter((m) => inFilter(m, k)).length]));
+    const rows = pool.filter((m) => inFilter(m, state.filter));
     setHtml(page, html`
       ${found.length ? html`<div class="row-wrap">
         <label class="sr-only" for="signup-pick">Show</label>
@@ -101,12 +131,15 @@ export default async function inbox(page, ctx) {
         ${state.event ? html`<button type="button" class="btn" data-act="signups-csv">${icon('download', 16)} Download CSV</button>` : ''}
       </div>` : ''}
       <div class="chips" role="group" aria-label="Filter messages">${FILTERS.map(([k, label]) => html`<button type="button" class="chip" data-filter="${k}" aria-pressed="${state.filter === k}">${label} <span class="n">${counts[k]}</span></button>`)}</div>
+      ${state.filter === 'bought' && older ? salesCard(salesSummary(older, links)) : ''}
       ${rows.length ? html`<div class="stack-sm">${rows.map((m) => html`
         <article class="card msg-card ${m.status === 'new' ? 'is-new' : ''}" aria-label="${head(m)} from ${m.name || 'someone'}">
           <div class="row between"><span class="tag">${TYPE_LABEL[m.type] || 'Message'}</span><span class="tiny muted" title="${dateTime(m.createdAt)}">${ago(m.createdAt)}</span></div>
           <h2 class="h2">${head(m)}</h2>
           <p class="small"><strong>${m.name || (WITH_ANSWERS.includes(m.type) ? `New ${TYPE_LABEL[m.type].toLowerCase()}` : 'No name')}</strong>${m.company ? ` · ${m.company}` : ''}${m.phone ? html` · <button type="button" class="linkish" data-act="copy" data-v="${m.phone}" title="Copy number">${m.phone}</button>` : ''}${m.email ? html` · <button type="button" class="linkish" data-act="copy" data-v="${m.email}" title="Copy email">${m.email}</button>` : ''}</p>
           ${m.prefers ? html`<p class="tiny muted">Prefers ${PREFERS[m.prefers] || m.prefers}</p>` : ''}
+          ${cameFrom(m) ? html`<p class="tiny muted">Came from: ${cameFrom(m)}</p>` : ''}
+          ${wasSold(m) ? html`<p class="small row">${icon('checkCircle', 16)}<span><strong>Bought${m.sale ? ` · ${money(m.sale)}` : ''}</strong></span><button type="button" class="linkish" data-act="unsell" data-id="${m.id}">Undo</button></p>` : ''}
           ${m.type === 'application' ? html`<div class="row-wrap">
             <label class="tiny muted" for="stage-${m.id}">Stage</label>
             <select id="stage-${m.id}" class="input input-sm input-auto" data-stage="${m.id}">${STAGES.map((s) => html`<option value="${s.value}" ${(m.stage || 'new') === s.value ? 'selected' : ''}>${s.label}</option>`)}</select>
@@ -122,12 +155,14 @@ export default async function inbox(page, ctx) {
           ${crmLine(m)}
           <div class="row-wrap">
             ${replyLinks(m, { text: replyText(m), subject: `Re: ${head(m)}`, id: m.id })}
+            ${!['application', 'review'].includes(m.type) && !wasSold(m) ? html`<button type="button" class="btn btn-sm" data-act="sell" data-id="${m.id}">${icon('plus', 16)} Mark as bought</button>` : ''}
+            ${reviewAsk(m)}
             ${m.status !== 'done' ? html`<button type="button" class="btn btn-sm" data-act="status" data-id="${m.id}" data-s="done">${icon('check', 16)} Done</button>`
               : html`<button type="button" class="btn btn-sm btn-ghost" data-act="status" data-id="${m.id}" data-s="new">Move back to new</button>`}
             ${m.handledBy && m.status !== 'new' ? html`<span class="tiny muted end">${m.status === 'done' ? 'Done' : 'Replied'} by ${m.handledBy}</span>` : ''}
           </div>
         </article>`)}</div>`
-      : html`<div class="card empty">${icon('inbox', 32)}<p class="h2">${state.filter === 'new' ? 'You’re all caught up' : 'Nothing here'}</p><p class="small">New orders, enquiries and applications from the site land here.</p></div>`}`);
+      : html`<div class="card empty">${icon('inbox', 32)}<p class="h2">${state.filter === 'new' ? 'You’re all caught up' : state.filter === 'bought' ? 'No sales marked yet' : 'Nothing here'}</p><p class="small">New orders, enquiries and applications from the site land here.</p></div>`}`);
   };
   draw();
 
@@ -138,7 +173,25 @@ export default async function inbox(page, ctx) {
     if (undoTo) toast(status === 'done' ? 'Marked done.' : 'Marked replied.', { action: { label: 'Undo', run: async () => { await store.updateInbox(m, { status: undoTo }); draw(); } } });
   };
 
+  const setSale = async (m, sale) => {
+    try {
+      await store.updateInbox(m, sale === null ? { sale: null, saleAt: null } : { sale, saleAt: Date.now(), status: (m.status || 'new') === 'new' ? 'replied' : m.status });
+      older = older && older.map((x) => (x.id === m.id ? m : x));
+      draw();
+      toast(sale === null ? 'No longer marked as bought.' : 'Marked as bought.');
+    } catch (e) { toast(e.message, { tone: 'bad' }); }
+  };
+
   ctx.act({
+    sell: async (b) => {
+      const m = find(b.dataset.id);
+      const text = await askText({ title: 'Mark as bought', label: `How much did they pay? (${moneySymbol()})`, ok: 'Save', required: false, help: 'Leave it empty if you do not want to record the amount.' });
+      if (text === null) return;
+      const amount = readAmount(text);
+      if (amount === null) return toast('Write the amount in numbers, like 15000.', { tone: 'bad' });
+      await setSale(m, amount);
+    },
+    unsell: (b) => setSale(find(b.dataset.id), null),
     reply: (b) => {
       const m = find(b.dataset.id);
       window.open(b.href, '_blank', 'noopener');
@@ -159,7 +212,15 @@ export default async function inbox(page, ctx) {
     'signups-csv': () => exportSignups().catch((e) => toast(e.message || 'The download did not work. Try again.', { tone: 'bad' })),
   });
   const offs = [
-    on(page, 'click', '[data-filter]', (b) => { state.filter = b.dataset.filter; draw(); }),
+    on(page, 'click', '[data-filter]', async (b) => {
+      state.filter = b.dataset.filter;
+      draw();
+      if (state.filter !== 'bought' || older) return;
+      const found = await store.inboxSince(Date.now() - SALES_DAYS * 86400000).catch(() => null);
+      if (!ctx.alive || !found) return;
+      older = found.map((x) => find(x.id) || x);
+      draw();
+    }),
     on(page, 'change', '[data-event]', (el) => { state.event = el.value; state.filter = 'all'; draw(); }),
     on(page, 'change', '[data-stage]', async (el) => {
       const m = find(el.dataset.stage);

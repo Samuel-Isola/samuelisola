@@ -7,6 +7,7 @@ import { CHANNEL_LABEL } from '../../shared/contact.js';
 import { newId } from '../../shared/content.js';
 import { BUILTIN_FORMS, cleanForms, allQuestions } from '../../shared/forms.js';
 import { STEP_KINDS, MAX_STEPS, MAX_FUNNELS, MIN_SAMPLE, cleanCro, stepCounts, analyse, compareRates, bounceByPage, fieldReport, sumMap, sumPath } from '../../shared/cro.js';
+import { MIN_PER_SIDE } from '../../shared/experiments.js';
 import * as schema from '../../shared/schema.js';
 
 const DAY = 86400000;
@@ -246,8 +247,8 @@ export default async function insights(page, ctx) {
   }
 
   const VERDICT = {
-    better: ['ok', 'Better, and unlikely to be luck.'],
-    worse: ['bad', 'Worse, and unlikely to be luck. Consider going back.'],
+    better: ['ok', 'Higher than before.'],
+    worse: ['bad', 'Lower than before.'],
     unsure: ['info', 'Could still be chance. Leave it running.'],
     same: ['info', 'No difference.'],
     few: ['info', `Not enough visits yet. Each side needs ${MIN_SAMPLE}.`],
@@ -261,7 +262,8 @@ export default async function insights(page, ctx) {
     const before = range(age + 1, span);
     const a = stepCounts(before, funnel);
     const b = stepCounts(after, funnel);
-    return { funnel, step, span, age, result: compareRates(a[step], a[step - 1], b[step], b[step - 1]) };
+    const small = Math.min(a[step - 1], b[step - 1]) < MIN_PER_SIDE;
+    return { funnel, step, span, age, small, result: compareRates(a[step], a[step - 1], b[step], b[step - 1]) };
   }
   function changesView() {
     if (!access.can('experiments')) return html`<div class="card stack"><h2 class="h2">Change log with proof</h2><p class="small">Note what you changed and when, and see whether the numbers really moved or it was chance. Comes with Pro.</p><a class="btn" href="#/plan">See plans</a></div>`;
@@ -271,12 +273,15 @@ export default async function insights(page, ctx) {
         ${access.isOwner ? html`<button type="button" class="btn btn-primary btn-sm" data-act="add-change">${icon('plus', 16)} Note a change</button>` : ''}</div>
       ${list.length ? list.map((c) => {
         const m = measure(c);
-        const [tone, text] = VERDICT[m.result.verdict];
+        const [mood, text] = VERDICT[m.result.verdict];
+        const moved = ['better', 'worse'].includes(m.result.verdict);
+        const tone = moved && m.small ? 'info' : mood;
+        const caution = moved ? ` ${m.small ? 'These numbers are small, so treat it as an early sign only.' : 'The gap is unlikely to be luck.'} An advert, holiday or busy week could also be the reason, so check that before you act.` : '';
         return html`<section class="card stack">
           <div class="row between"><div><h2 class="h3">${c.title}</h2><p class="tiny muted">${dayLabel(c.date, { day: 'numeric', month: 'long', year: 'numeric' })} · step "${m.funnel.steps[m.step].name}" · ${plural(m.span, 'day')} each side</p></div>
             ${access.isOwner ? html`<button type="button" class="icon-btn" data-act="drop-change" data-id="${c.id}" aria-label="Delete note">${icon('trash', 16)}</button>` : ''}</div>
           ${m.result.p !== null && m.result.verdict !== 'few' ? html`<div class="kpis">${stat('Before', percent(m.result.before, 1), 'carried on')}${stat('After', percent(m.result.after, 1), 'carried on')}</div>` : ''}
-          <p class="notice notice-${tone}">${icon(tone === 'ok' ? 'checkCircle' : tone === 'bad' ? 'alert' : 'info', 16)}<span>${text}${m.span < 7 ? ' Give it at least a full week so weekends are included.' : ''}</span></p>
+          <p class="notice notice-${tone}">${icon(tone === 'ok' ? 'checkCircle' : tone === 'bad' ? 'alert' : 'info', 16)}<span>${text}${caution}${m.span < 7 ? ' Give it at least a full week so weekends are included.' : ''}</span></p>
         </section>`;
       }) : html`<div class="card empty">${icon('calendar', 28)}<p>Nothing noted yet. Next time you change a headline, a photo or a button, write it down here.</p></div>`}
       <p class="tiny muted">Seasons, adverts and holidays move numbers too. Read a result beside what else happened.</p>`;

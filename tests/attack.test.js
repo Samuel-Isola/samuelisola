@@ -1,4 +1,7 @@
 import { test, beforeEach } from 'node:test';
+import { cleanReviews, publicReviews, readReview, publicName } from '../shared/reviews.js';
+import { buildReport } from '../shared/report.js';
+import { cleanLink, cleanLinks, cleanFrom, salesSummary, readAmount } from '../shared/links.js';
 import assert from 'node:assert/strict';
 import { env, reset, docs, calls, authUsers, post, authed } from './_mock.js';
 import { defaultPlan } from '../shared/plans.js';
@@ -145,13 +148,34 @@ test('attack: odd data in a photo does not crash the publish checks', { skip: !i
   }
 });
 
+test('attack: badly formed links and sales data cannot crash the admin or the server', () => {
+  for (const junk of [null, 5, true, 'x', [], {}, { items: 'x' }, { items: [null, 7, 'a', {}, { id: {}, name: [], code: 9, path: {}, channel: {}, persona: [] }] }]) {
+    assert.doesNotThrow(() => cleanLinks(junk));
+    assert.doesNotThrow(() => cleanLink(junk));
+    assert.doesNotThrow(() => cleanFrom(junk));
+    assert.doesNotThrow(() => salesSummary([junk, { sale: junk, via: junk, src: junk }], []));
+    assert.doesNotThrow(() => readAmount(junk));
+  }
+});
+
+test('attack: badly formed reviews and report data cannot crash a screen', () => {
+  const monthOf = () => '2026-12';
+  for (const junk of [null, 5, true, 'x', [], {}, { items: 'x' }, { items: [null, 7, 'a', {}, { id: {}, name: [], rating: 'x', text: {}, at: {} }] }]) {
+    assert.doesNotThrow(() => cleanReviews(junk));
+    assert.doesNotThrow(() => publicReviews(junk));
+    assert.doesNotThrow(() => readReview(junk));
+    assert.doesNotThrow(() => publicName(junk));
+    assert.doesNotThrow(() => buildReport({ month: '2026-12', monthOf, days: junk, messages: [junk], answers: [junk], surveys: junk, links: junk, funnel: junk }));
+  }
+});
+
 test('attack: badly formed saved data cannot crash a publish', () => {
   for (const junk of [5, true, 'text', { a: 1 }, [null], null]) {
     const pages = Object.fromEntries(Object.entries(pageDefs).map(([key, def]) => [key, Object.fromEntries(Object.entries(def.sections).map(([name, section]) => [name, Object.fromEntries(Object.keys(section.fields).map((field) => [field, junk]))]))]));
     const input = {
       plan: defaultPlan('pro'), pages, site: { social: junk, announcement: junk },
       tracking: { ga4: { id: 'G-ABC1234567' }, options: { consent: true, consentText: junk, accept: junk, decline: junk, privacyUrl: junk } },
-      meta: { pages: { all: { custom: junk } } }, popups: { items: junk }, forms: { applications: junk }, theme: junk, seasons: junk, finder: { changes: junk }, cro: { funnels: junk }, schema: { custom: junk }, kit,
+      meta: { pages: { all: { custom: junk } } }, popups: { items: junk }, forms: { applications: junk }, theme: junk, seasons: junk, finder: { changes: junk }, cro: { funnels: junk }, schema: { custom: junk }, experiments: { tests: junk }, surveys: { items: junk }, personas: { items: junk }, kit,
     };
     assert.doesNotThrow(() => prepareContent(input));
   }

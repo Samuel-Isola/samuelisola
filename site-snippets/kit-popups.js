@@ -155,6 +155,7 @@
       data.popup = p.id;
       data.page = page;
       data.elapsed = Date.now() - started;
+      if (window.kitFrom) Object.assign(data, window.kitFrom());
       btn.disabled = true;
       fetch('/api/form', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
         .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'That did not send.'); }); })

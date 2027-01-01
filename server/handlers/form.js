@@ -6,6 +6,9 @@ import { readAnswers, signupState } from '../../shared/signup.js';
 import { safeId } from '../../shared/safe.js';
 import { cleanForms, cleanApplication, gateState, closedText, readApplication } from '../../shared/forms.js';
 import { cleanPopups } from '../../shared/popups.js';
+import { cleanFrom } from '../../shared/links.js';
+import { readReview } from '../../shared/reviews.js';
+import { burstLimit, countAt, bump, room, take, resetSpent } from '../limits.js';
 
 const PER_HOUR = 8;
 const PER_HOUR_NETWORK = 24;
@@ -19,38 +22,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const TOO_MANY = 'That is a lot of messages in a short time. Please try again in an hour, or contact us directly.';
 const DAY_FULL = "We can't take more messages today. Please contact us directly.";
-const TRIES = 30;
-const TRY_WINDOW = 10 * 60000;
-const tries = new Map();
-const spent = new Map();
-export const resetFormLimits = () => { tries.clear(); spent.clear(); };
-
-function burst(who) {
-  const now = Date.now();
-  if (tries.size > 5000) tries.clear();
-  const t = tries.get(who);
-  if (!t || now - t.at > TRY_WINDOW) { tries.set(who, { at: now, n: 1 }); return; }
-  t.n += 1;
-  if (t.n > TRIES) fail(429, TOO_MANY);
-}
-
-const countAt = async (db, path) => Number((await db.get(path))?.n || 0);
-
-async function bump(db, path, day) {
-  const [out] = (await db.commit([{ op: 'increment', path, data: { n: 1 }, set: { day } }])) || [];
-  return Number(out?.[0] ?? await countAt(db, path));
-}
-
-async function room(db, path, max, message) {
-  if (spent.get(path) >= max) fail(429, message);
-  const n = await countAt(db, path);
-  if (spent.size > 2000) spent.clear();
-  if (n >= max) { spent.set(path, n); fail(429, message); }
-}
-
-async function take(db, path, max, day, message) {
-  if (await bump(db, path, day) > max) fail(429, message);
-}
+const burst = burstLimit(30, 10 * 60000);
+export const resetFormLimits = () => { burst.reset(); resetSpent(); };
 
 async function claimPlace(db, key, gate, day) {
   const state = gateState(gate, Date.now(), 0);
@@ -127,6 +100,14 @@ async function signupMessage(db, b) {
   };
 }
 
+function reviewMessage(plan, b) {
+  if (!plan.features.reviews) fail(403, 'This form is not switched on.');
+  const { value, error } = readReview(b);
+  if (error) fail(400, error);
+  const now = Date.now();
+  return { ...value, type: 'review', phone: '', email: '', page: 'review', status: 'new', createdAt: now, reviewAt: now };
+}
+
 function contactMessage(b) {
   const msg = {
     type: TYPES.includes(b.type) ? b.type : 'enquiry',
@@ -162,11 +143,11 @@ export default handler(async (request, env, ctx = {}) => {
   if (b.website || (age !== null && age > -2000 && age < 2500)) return json({ ok: true });
 
   const ip = ipGroups(clientIp(request, env));
-  burst(ip.one);
+  burst(ip.one, TOO_MANY);
   const plan = await loadPlan(env);
   if (!plan.features.inbox) fail(403, 'This form is not switched on.');
 
-  const special = ['signup', 'application', 'popup'].includes(b.type);
+  const special = ['signup', 'application', 'popup', 'review'].includes(b.type);
   let msg = special ? null : contactMessage(b);
   let gate = null;
 
@@ -186,6 +167,7 @@ export default handler(async (request, env, ctx = {}) => {
   if (b.type === 'signup') msg = await signupMessage(db, b);
   else if (b.type === 'application') ({ msg, gate } = await applicationMessage(db, plan, b));
   else if (b.type === 'popup') msg = await popupMessage(db, plan, b);
+  else if (b.type === 'review') msg = reviewMessage(plan, b);
   else gate = cleanForms((await db.get('config/forms')) || {}).forms[msg.type] || null;
 
   await take(db, own, PER_HOUR, day, TOO_MANY);
@@ -193,8 +175,10 @@ export default handler(async (request, env, ctx = {}) => {
   if (gate) await claimPlace(db, msg.type === 'application' ? msg.form : msg.type, gate, day);
   await take(db, all, cap, day, DAY_FULL);
 
+  Object.assign(msg, cleanFrom(b));
   const id = newId();
   await db.commit([{ op: 'create', path: `inbox/${id}`, data: msg }]);
+  if (msg.type === 'review') return json({ ok: true });
   if (plan.features.insights) {
     await db.commit([{ op: 'increment', path: `insights/${day}`, data: { forms: 1 }, set: { date: day } }])
       .catch((e) => console.error('form count', e?.message));

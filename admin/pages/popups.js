@@ -88,7 +88,7 @@ export default async function popups(page, ctx) {
     add: () => sheet('What kind of popup?', [
       ...Object.entries(POPUP_TYPES).map(([key, t]) => ({ label: t.label, sub: t.sub, run: () => create(key, t.base) })),
       ...types.map((t) => ({ label: t.name, sub: 'Your own type', run: () => create(t.id, t.base) })),
-      ...(types.length ? [{ label: 'Remove one of your own types', icon: 'trash', run: () => sheet('Remove which type?', types.map((t) => ({ label: t.name, danger: true, run: async () => { types.splice(types.indexOf(t), 1); await write(); toast('Type removed. Popups made from it stay.'); } }))) }] : []),
+      ...(types.length ? [{ label: 'Remove one of your own types', icon: 'trash', run: () => sheet('Remove which type?', types.map((t) => ({ label: t.name, danger: true, run: async () => { const at = types.indexOf(t); if (at < 0) return; types.splice(at, 1); await write(); toast('Type removed. Popups made from it stay.'); } }))) }] : []),
     ]),
   });
   return on(page, 'change', '[data-on]', async (el) => {
@@ -280,7 +280,9 @@ async function editor(page, ctx, { items, types, write, id }) {
     },
     remove: async () => {
       if (!(await confirmBox({ title: `Delete ${item.name}?`, body: 'It leaves the website at the next publish.', ok: 'Delete', danger: true }))) return;
-      items.splice(items.indexOf(item), 1);
+      const at = items.indexOf(item);
+      if (at < 0) return;
+      items.splice(at, 1);
       await write();
       ctx.guard(async () => true);
       ctx.nav('#/popups');

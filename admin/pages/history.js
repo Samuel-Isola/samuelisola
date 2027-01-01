@@ -92,7 +92,7 @@ async function siteVersions(body, ctx) {
     return;
   }
   setHtml(body, html`
-    <div class="notice notice-info">${icon('info', 18)}<span>If something looks wrong on the site after a publish, put the version before it back live. It takes about a minute. Your admin stays as it is, so you can fix the problem and publish again.</span></div>
+    <div class="notice notice-info">${icon('info', 18)}<span>If something looks wrong on the site after a publish, put the version before it back live. It takes about a minute. Your admin stays as it is, so you can fix the problem and publish again.${store.plan.features.abtests ? ' An older version can bring back a test you have stopped. Publishing again removes it.' : ''}</span></div>
     <div class="list">${deploys.slice(0, 20).map((d, i) => html`<div class="li li-tall">
       ${icon('rocket')}
       <span class="li-main"><span class="li-title">${dateTime(d.at)}</span><span class="li-sub">${d.by ? `Published by ${d.by}` : 'Published'} · ${ago(d.at)}</span></span>

@@ -20,18 +20,24 @@ export const FEATURES = {
   design:        { label: 'Colours and fonts', from: 'growth', adds: 'Try new colours and fonts, save looks you like, and go back to the original in one tap.' },
   seasons:       { label: 'Seasonal looks', from: 'growth', adds: 'Dress the website for Christmas, Eid, Black Friday and more. It switches itself on and off by date.' },
   popups:        { label: 'Popup maker', from: 'growth', adds: 'Offers, sign-ups, countdowns and announcement bars in your own design, without code.' },
+  links:         { label: 'Links and QR codes', from: 'growth', adds: 'Make a link or QR code for each flyer, bio or post, and see which one brings people who buy.' },
+  reviews:       { label: 'Customer reviews', from: 'growth', adds: 'Ask buyers for a review after a sale and choose which ones to show on your website.' },
+  report:        { label: 'Monthly report', from: 'growth', adds: 'One page each month: what happened and what to fix first.' },
+  questions:     { label: 'Questionnaires', from: 'growth', adds: 'Ask visitors short questions, such as what stopped them, and read the answers.' },
   forms:         { label: 'Forms and applications', from: 'growth', adds: 'Close a form, set a deadline or limit, and build application forms with your own questions.' },
   advanced:      { label: 'Smart finder, schema and meta', from: 'pro', adds: 'Change any fixed text on your pages, and control how search engines read each page.' },
   experiments:   { label: 'Change log with proof', from: 'pro', adds: 'Record a change and see whether it really moved the numbers, or was just chance.' },
+  abtests:       { label: 'A/B and split tests', from: 'pro', adds: 'Show two versions to real visitors and see which one gets more people in touch, without guessing.' },
+  personas:      { label: 'Personas', from: 'pro', adds: 'Show each audience its own wording through its own link.' },
   history:       { label: 'History and restore', from: 'pro', adds: 'Bring back an earlier version of any item, or put the previous site back live in a minute.' },
   activity:      { label: 'Activity log', from: 'pro', adds: 'See who changed what, and when.' },
   schedule:      { label: 'Scheduled drops', from: 'pro', adds: 'Set new items to go live on a date, even while you sleep.' },
 };
 
 export const LIMITS = {
-  starter: { logins: 2, types: 1, liveEntries: 50, publishesPerMonth: 10 },
-  growth:  { logins: 3, types: 0, liveEntries: 300, publishesPerMonth: 30 },
-  pro:     { logins: 5, types: 0, liveEntries: 1000, publishesPerMonth: 60 },
+  starter: { logins: 2, types: 1, liveEntries: 50, publishesPerMonth: 10, testVisits: 1000 },
+  growth:  { logins: 3, types: 0, liveEntries: 300, publishesPerMonth: 30, testVisits: 1000 },
+  pro:     { logins: 5, types: 0, liveEntries: 1000, publishesPerMonth: 60, testVisits: 1000 },
 };
 
 export const LIMIT_LABEL = {
@@ -39,6 +45,7 @@ export const LIMIT_LABEL = {
   types: 'Content types (0 = all)',
   liveEntries: 'Live entries',
   publishesPerMonth: 'Publishes a month',
+  testVisits: 'Visits in 28 days before tests unlock',
 };
 
 export const rank = (tier) => RANK[tier] ?? 0;

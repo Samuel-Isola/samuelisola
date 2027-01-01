@@ -201,7 +201,7 @@
       next.disabled = true;
       status.textContent = 'Sending...';
       var failed;
-      fetch('/api/form', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'application', form: app.id, answers: answers, website: trap.value, elapsed: Date.now() - started, page: 'apply-' + app.id }) })
+      fetch('/api/form', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign(window.kitFrom ? window.kitFrom() : {}, { type: 'application', form: app.id, answers: answers, website: trap.value, elapsed: Date.now() - started, page: 'apply-' + app.id })) })
         .then(function (r) { return r.json().then(function (d) { if (!r.ok) { failed = d; throw new Error(d.error || 'Your form did not send.'); } }); })
         .then(function () {
           if (!window.KIT_PREVIEW) store(key, null);

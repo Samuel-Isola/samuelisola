@@ -1,7 +1,10 @@
 import { loadPlan, loadSettings, serverDb, dayKey, sameSite, clientIp, ipGroups, readText } from '../core.js';
 import * as schema from '../../shared/schema.js';
 import { cleanFunnels, SOURCES } from '../../shared/cro.js';
+import { runningTest } from '../../shared/experiments.js';
 import { cleanForms, allQuestions, BUILTIN_FORMS } from '../../shared/forms.js';
+import { cleanPersonas } from '../../shared/personas.js';
+import { cleanLinks } from '../../shared/links.js';
 
 const BOT = /bot|crawl|spider|slurp|facebookexternalhit|whatsapp|preview|lighthouse|headless|pingdom|uptime/i;
 const KEY = /^[a-z0-9_-]{1,40}$/i;
@@ -58,19 +61,23 @@ async function known(env) {
   if (knownCache.data && Date.now() - knownCache.at < 60000) return knownCache.data;
   const db = serverDb(env);
   const read = (p) => db.get(p).catch(() => null);
-  const [cro, forms, popups] = await Promise.all([read('config/cro'), read('config/forms'), read('config/popups')]);
+  const [cro, forms, popups, experiments, surveys, personas, links] = await Promise.all([read('config/cro'), read('config/forms'), read('config/popups'), read('config/experiments'), read('config/surveys'), read('config/personas'), read('config/links')]);
   const fields = Object.fromEntries(Object.keys(BUILTIN_FORMS).map((k) => [k, new Set(BASE_FIELDS)]));
   for (const a of cleanForms(forms || {}).applications) fields[a.id] = new Set(allQuestions(a).map((q) => q.id));
   const data = {
     funnels: new Map(cleanFunnels(cro || {}).map((f) => [f.id, f.steps.length])),
     fields,
     popups: new Set((Array.isArray(popups?.items) ? popups.items : []).map((p) => p?.id)),
+    test: runningTest(experiments || {})?.id || '',
+    surveys: new Set((Array.isArray(surveys?.items) ? surveys.items : []).map((s) => s?.id)),
+    personas: new Set(cleanPersonas(personas).items.filter((p) => p.on).map((p) => p.id)),
+    links: new Set(cleanLinks(links).items.map((l) => l.code)),
   };
   knownCache = { at: Date.now(), data };
   return data;
 }
 
-async function collect(b, env, day) {
+async function collect(b, env, day, plan) {
   const inc = {};
   const key = (v, kind) => (typeof v === 'string' && KEY.test(v) && !BAD.has(v) && fresh(day, `${kind}:${v}`) ? v : '');
   const device = ['phone', 'computer'].includes(b.d) ? b.d : '';
@@ -125,6 +132,18 @@ async function collect(b, env, day) {
   } else if (b.e === 'field' && ['reach', 'left', 'error'].includes(b.a)) {
     const { fields } = await known(env);
     if (Object.hasOwn(fields, b.f) && fields[b.f].has(b.k)) inc[`fld.${b.f}.${b.k}.${b.a}`] = 1;
+  } else if (b.e === 'ab' && ['see', 'win'].includes(b.a) && ['a', 'b'].includes(b.v)) {
+    const { test } = await known(env);
+    if (plan.features.abtests && test && b.t === test) inc[`ab.${test}.${b.v}.${b.a}`] = 1;
+  } else if (b.e === 'ask' && b.a === 'show') {
+    const { surveys } = await known(env);
+    if (plan.features.questions && typeof b.i === 'string' && KEY.test(b.i) && surveys.has(b.i)) inc[`ask.${b.i}.show`] = 1;
+  } else if (b.e === 'ps' && ['see', 'win'].includes(b.a)) {
+    const { personas } = await known(env);
+    if (plan.features.personas && typeof b.i === 'string' && KEY.test(b.i) && personas.has(b.i)) inc[`ps.${b.i}.${b.a}`] = 1;
+  } else if (b.e === 'ln' && ['see', 'win'].includes(b.a)) {
+    const { links } = await known(env);
+    if (plan.features.links && links.has(b.c)) inc[`ln.${b.c}.${b.a}`] = 1;
   } else if (b.e === 'popup' && ['view', 'click', 'submit', 'close'].includes(b.a)) {
     if ((await known(env)).popups.has(b.i)) inc[`pop.${b.i}.${b.a}`] = 1;
   }
@@ -147,7 +166,7 @@ export default async function track(request, env = {}) {
     const day = dayKey(Date.now(), settings.timezone);
     const used = await budget(env, day);
     if (used.n >= (Number(env.TRACK_DAILY_LIMIT) || EVENTS_PER_DAY)) return done();
-    const inc = await collect(b, env, day);
+    const inc = await collect(b, env, day, plan);
     if (!Object.keys(inc).length) return done();
     used.n += 1;
     await serverDb(env).commit([{ op: 'increment', path: `insights/${day}`, data: { ...inc, hits: 1 }, set: { date: day } }]);

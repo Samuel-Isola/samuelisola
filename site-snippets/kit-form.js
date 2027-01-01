@@ -35,6 +35,7 @@
       data.type = form.dataset.type || 'enquiry';
       data.page = document.body.dataset.page || location.pathname;
       data.elapsed = Date.now() - started;
+      if (window.kitFrom) Object.assign(data, window.kitFrom());
       if (btn) btn.disabled = true;
       if (status) status.textContent = 'Sending...';
       fetch('/api/form', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })

@@ -3,12 +3,13 @@ import { types, pages as pageDefs, typeKeys } from '../../shared/schema.js';
 import { defaultPlan, resolvePlan, monthStart } from '../../shared/plans.js';
 import { KIT_VERSION } from '../../shared/version.js';
 import { prepareContent } from '../../shared/publish-check.js';
-import { entryTitle, newId } from '../../shared/content.js';
+import { entryTitle, newId, sectionFields } from '../../shared/content.js';
 import { settingsSeed, projectSeed } from '../../shared/settings.js';
 import { sampleEntry, samplePage } from '../../shared/sample.js';
+import { PRESETS } from '../../shared/surveys.js';
 
 const presses = schema.presses || {};
-const KEY = 'kit:demo:v7';
+const KEY = 'kit:demo:v11';
 const SESSION = 'kit:demo:session';
 const DAY = 86400000;
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -65,6 +66,18 @@ function seedExtras(put, docs, now, stamp) {
     { id: 'welcome', name: 'Welcome offer', on: true, type: 'offer', layout: 'center', look: 'site', eyebrow: 'First order', title: '10% off your first order', text: 'Mention this code when you message us.', code: 'WELCOME10', button: { label: 'See the pieces', url: '#items' }, trigger: { on: 'scroll', value: 40 }, frequency: 'days', days: 7 },
     { id: 'list', name: 'New arrivals list', on: false, type: 'signup', layout: 'corner', title: 'Hear about new items first', text: 'One short message when something new arrives.', fields: ['email'], button: { label: 'Keep me posted' }, success: 'Thanks. You are on the list.', trigger: { on: 'delay', value: 30 }, frequency: 'once' },
   ], types: [], ...stamp });
+  const [firstPage, firstDef] = Object.entries(pageDefs)[0] || [];
+  const firstText = firstDef && [...sectionFields(firstDef)].find(({ field }) => field.type === 'text');
+  if (firstText) put('config/personas', { items: [{ id: 'students', name: 'Students', on: true, key: 'students', text: [{ page: firstPage, section: firstText.sKey, field: firstText.fKey, value: 'Made for students on a budget' }], swaps: [] }], ...stamp });
+  put('config/reviews', { items: [{ id: 'r1', name: 'Femi K.', rating: 5, text: 'Fits well and arrived the day they said.', item: 'Trouser suit', at: now - 3 * DAY }], ...stamp });
+  put('inbox/r1', { type: 'review', name: 'Femi Kola', rating: 5, message: 'Fits well and arrived the day they said.', item: 'Trouser suit', consent: true, status: 'done', page: 'review', createdAt: now - 3 * DAY, reviewAt: now - 3 * DAY });
+  put('inbox/r2', { type: 'review', name: 'Halima Bello', rating: 3, message: 'Good quality, but delivery took longer than I expected.', item: '', consent: true, status: 'new', page: 'review', createdAt: now - 1 * DAY, reviewAt: now - 1 * DAY });
+  put('config/links', { items: [{ id: 'bio', name: 'Instagram bio', code: 'instagram-bio', path: '/', channel: 'instagram' }, { id: 'flyer', name: 'Flyer at the gate', code: 'gate-flyer', path: '/', channel: 'print', persona: 'students' }], ...stamp });
+  put('config/surveys', { items: [{ ...structuredClone(PRESETS.stopped.survey), id: 'stopped', preset: 'stopped', on: true }], ...stamp });
+  const typed = ['Do you deliver outside town?', 'I need a size guide', 'Is part payment possible?', 'How long does it take?', 'More colours please'];
+  [['price', 17], ['delivery', 9], ['trust', 6], ['missing', 4], ['looking', 5]].flatMap(([pick, count]) => Array(count).fill(pick)).forEach((pick, n) => {
+    put(`answers/demo${n}`, { survey: 'stopped', answers: { stopped: pick, ...(n % 9 === 0 ? { more: typed[n / 9] } : {}) }, page: 'home', source: n % 3 ? 'instagram' : 'whatsapp', createdAt: now - (n % 20) * DAY - n * 60000 });
+  });
   const application = {
     id: 'ambassador', title: 'Campus ambassador', intro: 'Wear it, share it, earn from it. Applications take about three minutes.', button: 'Send application', open: true, limit: 50,
     sections: [
@@ -202,10 +215,10 @@ function seed(kit) {
   put('activity/a3', { type: 'publish', title: 'Published 5 live items', by: 'demo-owner', byName: 'Ade', at: now - 2 * DAY });
 
   if (stock) {
-    put('inbox/m1', { type: 'order', name: 'Chioma A.', phone: '2348011111111', prefers: 'whatsapp', item: star.title, size: 'M', qty: 1, message: 'Is this available in M? I need it before Friday.', status: 'new', page: '/shop/burgundy-hoodie-set', createdAt: now - 40 * 60000 });
+    put('inbox/m1', { type: 'order', name: 'Chioma A.', phone: '2348011111111', prefers: 'whatsapp', item: star.title, size: 'M', qty: 1, message: 'Is this available in M? I need it before Friday.', status: 'new', page: '/shop/burgundy-hoodie-set', createdAt: now - 40 * 60000, src: 'instagram', via: 'instagram-bio' });
     put('inbox/m2', { type: 'bulk', name: 'Kunle O.', company: 'Brightway Schools', phone: '2348022222222', email: 'kunle@example.com', prefers: 'email', item: star.second, size: 'Mixed', qty: 60, message: 'Staff uniforms for 60 teachers, with our logo embroidered. Can we get them in two weeks?', status: 'new', page: '/bulk', createdAt: now - 3 * 3600000, crm: 'failed', crmKind: 'hubspot', crmNote: 'HubSpot did not answer in time. Send this one again in a few minutes.' });
-    put('inbox/m3', { type: 'enquiry', name: 'Halima B.', phone: '2348033333333', prefers: 'call', message: 'Do you deliver to Abuja?', status: 'replied', page: '/contact', createdAt: now - 26 * 3600000, handledBy: 'Tola', crm: 'skipped', crmKind: 'hubspot', crmNote: 'HubSpot needs an email address and this lead has none.' });
-    put('inbox/m4', { type: 'order', name: 'Femi K.', phone: '2348044444444', item: star.third, size: 'L', qty: 1, message: '', status: 'done', page: '/shop/oatmeal-trouser-suit', createdAt: now - 4 * DAY, handledBy: 'Ade' });
+    put('inbox/m3', { type: 'enquiry', name: 'Halima B.', phone: '2348033333333', prefers: 'call', message: 'Do you deliver to Abuja?', status: 'replied', page: '/contact', createdAt: now - 26 * 3600000, src: 'direct', via: 'gate-flyer', persona: 'students', sale: 8500, saleAt: now - 20 * 3600000, handledBy: 'Tola', crm: 'skipped', crmKind: 'hubspot', crmNote: 'HubSpot needs an email address and this lead has none.' });
+    put('inbox/m4', { type: 'order', name: 'Femi K.', phone: '2348044444444', item: star.third, size: 'L', qty: 1, message: '', status: 'done', page: '/shop/oatmeal-trouser-suit', createdAt: now - 4 * DAY, src: 'instagram', via: 'instagram-bio', sale: 24000, saleAt: now - 3 * DAY, handledBy: 'Ade' });
   } else {
     for (const [tk, t] of Object.entries(types)) {
       const entry = t.signup && docs[`${tk}/sample1`];
@@ -239,6 +252,7 @@ function seed(kit) {
         : Object.fromEntries(Object.keys(pageDefs).map((k, i) => [k, Math.round(views * (0.45 / (i + 1)))])),
       presses: Object.fromEntries(Object.keys(presses).map((k, i) => [k, Math.round(views * (0.12 / (i + 1)))])),
       items: it,
+      ...(d <= 20 ? { ln: { 'instagram-bio': { see: Math.round(views * 0.2), win: Math.round(views * 0.02) }, 'gate-flyer': { see: Math.round(views * 0.05), win: Math.round(views * 0.008) } }, ask: { stopped: { show: Math.round(views * 0.2) } }, ps: { students: { see: Math.round(views * 0.12), win: Math.round(views * 0.015) } } } : {}),
       src: { instagram: Math.round(views * 0.46), whatsapp: Math.round(views * 0.24), google: Math.round(views * 0.16), direct: Math.round(views * 0.14) },
     });
   }
@@ -362,7 +376,7 @@ export function createDemoBackend(kit) {
     const p = plan();
     const entries = Object.fromEntries(typeKeys.map((t) => [t, inCol(t).map((path) => ({ id: idOf(path), ...docs()[path] }))]));
     const pageDocs = Object.fromEntries(Object.keys(pageDefs).map((k) => [k, docs()[`pages/${k}`] || {}]));
-    const extra = Object.fromEntries(['theme', 'seasons', 'popups', 'forms', 'schema', 'meta', 'finder', 'cro'].map((n) => [n, docs()[`config/${n}`] || {}]));
+    const extra = Object.fromEntries(['theme', 'seasons', 'popups', 'forms', 'schema', 'meta', 'finder', 'cro', 'experiments', 'surveys', 'personas'].map((n) => [n, docs()[`config/${n}`] || {}]));
     const { errors, live } = prepareContent({ ...extra, plan: p, entries, pages: pageDocs, site: docs()['config/site'] || {}, settings: docs()['config/settings'] || {}, seo: docs()['config/seo'] || {}, tracking: docs()['config/tracking'] || {}, kit });
     const now = Date.now();
     if (errors.length) {

@@ -136,7 +136,7 @@
           return fetch('/api/form', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: 'signup', list: o.list, id: o.id, answers: answers, website: trap.value, elapsed: Date.now() - started, page: (document.body && document.body.dataset.page) || location.pathname }),
+            body: JSON.stringify(Object.assign(window.kitFrom ? window.kitFrom() : {}, { type: 'signup', list: o.list, id: o.id, answers: answers, website: trap.value, elapsed: Date.now() - started, page: (document.body && document.body.dataset.page) || location.pathname })),
           });
         })
         .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.error || 'Your sign-up did not send.'); }); })

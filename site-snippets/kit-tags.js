@@ -32,6 +32,7 @@
       if (!first) return;
       gtagStub();
       load('https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(first));
+      if (typeof window.kitRef === 'string') window.gtag('set', { page_referrer: window.kitRef });
       if (C.ga4) window.gtag('config', C.ga4);
       if (C.gads) window.gtag('config', C.gads.id);
     },

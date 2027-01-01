@@ -1,0 +1,41 @@
+import { handler, readJson, json, fail, loadPlan, loadSettings, serverDb, dayKey, sameSite, clientIp, ipGroups, projectId, sha1Hex } from '../core.js';
+import { burstLimit, room, take, resetSpent } from '../limits.js';
+import { newId } from '../../shared/content.js';
+import { safeId } from '../../shared/safe.js';
+import { cleanSurveys, readSurveyAnswers } from '../../shared/surveys.js';
+
+export const PER_SENDER = 10;
+export const PER_DAY = 200;
+const BOT = /bot|crawl|spider|slurp|facebookexternalhit|preview|lighthouse|headless|pingdom|uptime/i;
+const ENOUGH = 'Thank you. That is enough for today.';
+const burst = burstLimit(30, 10 * 60000);
+export const resetAnswerLimits = () => { burst.reset(); resetSpent(); };
+
+export default handler(async (request, env) => {
+  if (request.method !== 'POST') fail(405, 'Not allowed.');
+  if (BOT.test(request.headers.get('User-Agent') || '')) return json({ ok: true });
+  const b = await readJson(request, 3000);
+  if (!b || typeof b !== 'object') fail(400, 'Nothing to save.');
+  if (b.website) return json({ ok: true });
+  const ip = clientIp(request, env);
+  const sender = ip === 'unknown' ? '' : ipGroups(ip).wide || ip;
+  if (sender) burst(sender, ENOUGH);
+  const plan = await loadPlan(env);
+  if (!plan.features.questions) fail(403, 'This is not switched on.');
+  const settings = await loadSettings(env);
+  if (!sameSite(request, settings.url)) fail(403, 'Not allowed.');
+  const db = serverDb(env);
+  const day = dayKey(Date.now(), settings.timezone);
+  const all = `limits/answers_${day}`;
+  const own = sender ? `limits/reply_${(await sha1Hex(`${sender}|${projectId(env)}|${day}`)).slice(0, 24)}_${day}` : '';
+  await room(db, all, PER_DAY, ENOUGH);
+  if (own) await room(db, own, PER_SENDER, ENOUGH);
+  const survey = cleanSurveys((await db.get('config/surveys')) || {}).items.find((s) => s.id === safeId(b.survey));
+  if (!survey || !survey.on) fail(404, 'These questions are not available any more.');
+  const answers = readSurveyAnswers(survey, b.answers);
+  if (!Object.keys(answers).length) fail(400, 'Nothing to save.');
+  if (own) await take(db, own, PER_SENDER, day, ENOUGH);
+  await take(db, all, PER_DAY, day, ENOUGH);
+  await db.commit([{ op: 'create', path: `answers/${newId()}`, data: { survey: survey.id, answers, page: String(b.page || '').replace(/[^\w-]/g, '').slice(0, 40), source: String(b.source || '').replace(/[^\w-]/g, '').slice(0, 20), createdAt: Date.now() } }]);
+  return json({ ok: true });
+});

@@ -8,7 +8,7 @@ import { scanHtml, cleanChanges, segmentKey } from '../../shared/finder.js';
 
 const TAGS = { h1: 'Main heading', h2: 'Heading', h3: 'Heading', h4: 'Heading', p: 'Text', a: 'Link', button: 'Button', li: 'List item', label: 'Form label', option: 'Menu choice', span: 'Text', strong: 'Bold text', em: 'Text', summary: 'Question', figcaption: 'Caption', th: 'Table heading', td: 'Table text', legend: 'Form heading', footer: 'Footer', blockquote: 'Quote' };
 const ATTRS = { alt: 'Picture description', placeholder: 'Hint inside a box', title: 'Hover text', 'aria-label': 'Read aloud label' };
-const what = (s) => (s.kind === 'attr' ? ATTRS[s.attr] : TAGS[s.tag] || 'Text');
+export const what = (s) => (s.kind === 'attr' ? ATTRS[s.attr] : TAGS[s.tag] || 'Text');
 const same = (a, b) => segmentKey(a) === segmentKey(b) && a.nth === b.nth;
 
 export default async function finder(page, ctx) {
