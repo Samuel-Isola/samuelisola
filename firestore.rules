@@ -121,7 +121,7 @@ service cloud.firestore {
     }
 
     function validPage_home(d) {
-      return d.keys().hasOnly(['hero', 'problem', 'how', 'work', 'notes', 'about', 'faq', 'audit', '_live', 'updatedAt', 'updatedBy', 'updatedByName'])
+      return d.keys().hasOnly(['hero', 'problem', 'how', 'work', 'kit', 'notes', 'about', 'faq', 'audit', '_live', 'updatedAt', 'updatedBy', 'updatedByName'])
         && (!('hero' in d) || (d.hero is map && d.hero.keys().hasOnly(['eyebrow', 'title', 'lead', 'bullets', 'button', 'reassure'])
           && (!('eyebrow' in d.hero) || (d.hero.eyebrow is string && d.hero.eyebrow.size() <= 180))
           && (!('title' in d.hero) || (d.hero.title is string && d.hero.title.size() <= 220))
@@ -144,6 +144,11 @@ service cloud.firestore {
           && (!('lead' in d.work) || (d.work.lead is string && d.work.lead.size() <= 460))
           && (!('ctaTitle' in d.work) || (d.work.ctaTitle is string && d.work.ctaTitle.size() <= 200))
           && (!('ctaText' in d.work) || (d.work.ctaText is string && d.work.ctaText.size() <= 200))))
+        && (!('kit' in d) || (d.kit is map && d.kit.keys().hasOnly(['title', 'lead', 'items', 'note'])
+          && (!('title' in d.kit) || (d.kit.title is string && d.kit.title.size() <= 180))
+          && (!('lead' in d.kit) || (d.kit.lead is string && d.kit.lead.size() <= 420))
+          && (!('items' in d.kit) || (d.kit.items is list && d.kit.items.size() <= 6))
+          && (!('note' in d.kit) || (d.kit.note is string && d.kit.note.size() <= 300))))
         && (!('notes' in d) || (d.notes is map && d.notes.keys().hasOnly(['title'])
           && (!('title' in d.notes) || (d.notes.title is string && d.notes.title.size() <= 220))))
         && (!('about' in d) || (d.about is map && d.about.keys().hasOnly(['title', 'first', 'second'])

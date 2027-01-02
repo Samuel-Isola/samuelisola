@@ -235,6 +235,42 @@ function proofSection(ctx) {
 \t\t</section>`;
 }
 
+const KIT_COPY = {
+  title: "Keep seeing why visitors *hesitate*",
+  lead: "Your site can run on my own admin. You change text and photos yourself, and use these tools to work out what to fix next.",
+  items: [
+    { title: "See where people leave", text: "Follow the steps visitors take, spot where they drop off, and compare phones with computers." },
+    { title: "Ask what stopped them", text: "Put a short question such as “What stopped you?” to visitors and read their answers in one place." },
+    { title: "Test before you commit", text: "Show two versions to real visitors. Testing opens at 1,000 visits in 28 days, so you don’t judge on too little." },
+    { title: "Speak to each audience", text: "Give one kind of customer their own link, and your page shows wording written for them." },
+    { title: "Know what brought the sale", text: "Make links and QR codes for flyers and posts, then mark who bought, to see which ones bring buyers." },
+    { title: "Reviews and a monthly report", text: "Ask buyers for reviews, choose which to show, and get one page a month that says what to fix first." },
+  ],
+  note: "These tools come with the higher plans, not the starting one. Your quote says what your site includes.",
+};
+
+function kitSection(c, button) {
+  const pick = (k) => text(c[k]) || KIT_COPY[k];
+  const items = (c.items?.length ? c.items : KIT_COPY.items).map((s) => `<div class="step reveal">
+\t\t\t\t\t\t<h3>${esc(s.title)}</h3>
+\t\t\t\t\t\t<p>${inline(s.text)}</p>
+\t\t\t\t\t</div>`).join('\n\t\t\t\t\t');
+  return `<section class="section section--forest" id="tools" aria-labelledby="tools-title">
+\t\t\t<div class="wrap">
+\t\t\t\t<div class="section-head">
+\t\t\t\t\t<p class="eyebrow">Comes with your site</p>
+\t\t\t\t\t<h2 id="tools-title">${emph(pick('title'))}</h2>
+\t\t\t\t\t<p class="lead">${esc(pick('lead'))}</p>
+\t\t\t\t</div>
+\t\t\t\t<div class="steps steps--3">
+\t\t\t\t\t${items}
+\t\t\t\t</div>
+\t\t\t\t<p class="lead" style="margin-top:2rem">${esc(pick('note'))}</p>
+\t\t\t\t<p style="margin-top:1.5rem"><a class="btn btn--primary" href="#audit" data-cta="tools_audit" data-cta-type="audit">${esc(button)} ${ARROW}</a></p>
+\t\t\t</div>
+\t\t</section>`;
+}
+
 function notesSection(c, ctx) {
   const cards = ctx.notes.slice(0, 3).map((n) => noteCard(n, 0, 'trust_studies/articles/'));
   return `<section class="section" id="notes" aria-labelledby="notes-title">
@@ -358,6 +394,7 @@ export function homePage(content) {
     howSection(h.how || {}),
     workSection(h.work || {}, ctx),
     proofSection(ctx),
+    kitSection(h.kit || {}, text(h.hero?.button) || 'Get my free audit'),
     notesSection(h.notes || {}, ctx),
     aboutSection(h.about || {}),
     faqSection(h.faq || {}),

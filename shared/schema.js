@@ -140,6 +140,21 @@ export const pages = {
           ctaText:  { type: 'text', label: 'Last card: text', max: 90 },
         },
       },
+      kit: {
+        label: 'Comes with your site',
+        fields: {
+          title: { type: 'text', label: 'Heading', max: 80, help: 'Leave a field here blank to keep the standard wording. Put *single stars* around the words to show in italic.' },
+          lead:  { type: 'textarea', label: 'Line under the heading', max: 200 },
+          items: {
+            type: 'list', label: 'Tools', max: 6, one: 'tool',
+            fields: {
+              title: { type: 'text', label: 'Title', required: true, max: 40 },
+              text:  { type: 'textarea', label: 'Text', required: true, max: 160 },
+            },
+          },
+          note: { type: 'text', label: 'Line under the tools', max: 140 },
+        },
+      },
       notes: {
         label: 'Field notes',
         fields: {

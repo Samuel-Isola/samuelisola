@@ -65,6 +65,37 @@
    "ctaTitle": "Send me your link and I'll tell you what I'd fix first.",
    "ctaText": "A free written audit, within 48 hours. No obligation."
   },
+  "kit": {
+   "title": "Keep seeing why visitors *hesitate*",
+   "lead": "Your site can run on my own admin. You change text and photos yourself, and use these tools to work out what to fix next.",
+   "items": [
+    {
+     "title": "See where people leave",
+     "text": "Follow the steps visitors take, spot where they drop off, and compare phones with computers."
+    },
+    {
+     "title": "Ask what stopped them",
+     "text": "Put a short question such as “What stopped you?” to visitors and read their answers in one place."
+    },
+    {
+     "title": "Test before you commit",
+     "text": "Show two versions to real visitors. Testing opens at 1,000 visits in 28 days, so you don’t judge on too little."
+    },
+    {
+     "title": "Speak to each audience",
+     "text": "Give one kind of customer their own link, and your page shows wording written for them."
+    },
+    {
+     "title": "Know what brought the sale",
+     "text": "Make links and QR codes for flyers and posts, then mark who bought, to see which ones bring buyers."
+    },
+    {
+     "title": "Reviews and a monthly report",
+     "text": "Ask buyers for reviews, choose which to show, and get one page a month that says what to fix first."
+    }
+   ],
+   "note": "These tools come with the higher plans, not the starting one. Your quote says what your site includes."
+  },
   "notes": {
    "title": "Short research notes on why visitors *hesitate*"
   },
