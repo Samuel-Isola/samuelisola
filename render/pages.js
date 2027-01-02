@@ -1,6 +1,6 @@
 import { imageUrl, srcset as cloudSrcset } from '../shared/cloudinary.js';
 import { esc, attr, emph, inline, blocks, lines } from './text.js';
-import { BRAND, rel, whatsappLink, cvHref, absoluteUrl, head, footer, page, ctaBand } from './layout.js';
+import { BRAND, rel, whatsappLink, cvHref, fileHref, absoluteUrl, head, footer, page, ctaBand } from './layout.js';
 
 const FORM_ACTION = 'https://formspree.io/f/mqpzbare';
 const RESEARCH_NOTE = 'headline-skimming-research';
@@ -297,6 +297,7 @@ function aboutSection(c) {
 \t\t\t\t\t\t<h2 id="about-title">${esc(c.title)}</h2>
 \t\t\t\t\t\t<p class="prose" style="margin-top:1rem">${inline(c.first)}</p>
 ${text(c.second) ? `\t\t\t\t\t\t<p class="prose">${inline(c.second)}</p>\n` : ''}\t\t\t\t\t\t<p style="margin-top:1rem"><a class="link-arrow" href="${cvHref(0)}" download data-cta="about_cv" data-cta-type="cv">Download my CV ${ARROW}</a></p>
+						<p class="cv-more">Also: <a href="${fileHref(0, 'samuel-isola-resume.pdf')}" download data-cta="about_resume" data-cta-type="cv">one-page resume</a>. For job application systems: <a href="${fileHref(0, 'samuel-isola-cv-plain.pdf')}" download data-cta="about_cv_plain" data-cta-type="cv">plain CV</a> or <a href="${fileHref(0, 'samuel-isola-resume-plain.pdf')}" download data-cta="about_resume_plain" data-cta-type="cv">plain resume</a>.</p>
 \t\t\t\t\t</div>
 \t\t\t\t</div>
 \t\t\t</div>

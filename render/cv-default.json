@@ -1,0 +1,200 @@
+[
+  {
+    "section": "Heading",
+    "title": "Samuel Isola",
+    "detail": "Front-end developer and conversion researcher",
+    "dates": "",
+    "body": "isolasamuel.developer@gmail.com\n+234 911 558 9440\nsamuelisola.pages.dev\nlinkedin.com/in/samuel-isola\ngithub.com/Samuel-Isola\nIlorin, Nigeria",
+    "link": "",
+    "short": true
+  },
+  {
+    "section": "Summary",
+    "title": "Professional summary",
+    "detail": "",
+    "dates": "",
+    "body": "Front-end developer specializing in landing pages and conversion rate optimization (CRO). I study why visitors hesitate to trust a business, then build fast, accessible pages that remove the doubt. I work remotely with businesses in Nigeria and abroad.",
+    "link": "",
+    "short": true
+  },
+  {
+    "section": "Experience",
+    "title": "Independent front-end developer and CRO consultant",
+    "detail": "The Trust Researcher",
+    "dates": "2025 to present",
+    "body": "- Design and build landing pages in semantic HTML, CSS and JavaScript for clients including a healthcare community, a nonprofit, a creamery, an embroidery shop and a gaming creator\n- Write page copy around visitor doubts, so each section answers one before it is asked\n- Audit landing pages and explain in plain language what is likely costing enquiries\n- Build admin tools so business owners can update their own content\n- Evaluate modern front-end tools and workflows, contributing developer feedback",
+    "link": "",
+    "short": true
+  },
+  {
+    "section": "Projects",
+    "title": "Site admin kit",
+    "detail": "JavaScript, Firebase, Cloudinary, Cloudflare Pages",
+    "dates": "",
+    "body": "- Shaped and shipped a reusable admin for small business sites, built with AI coding tools\n- Content editing with publishing approval, A/B tests, questionnaires, personas and a monthly report\n- Installable as an app, and runs my portfolio’s own content",
+    "link": "",
+    "short": true
+  },
+  {
+    "section": "Projects",
+    "title": "Imperial Embroidery Palace",
+    "detail": "Landing page for an embroidery and branding shop, Abuja",
+    "dates": "",
+    "body": "- Quote-first page with WhatsApp as the main action and named clients as proof\n- Mobile Lighthouse: 96 performance, 100 accessibility",
+    "link": "https://imperialembroidery.netlify.app/",
+    "short": true
+  },
+  {
+    "section": "Projects",
+    "title": "Teenage Mothers Matters",
+    "detail": "Landing page and 3 persona pages for a nonprofit",
+    "dates": "",
+    "body": "- Find-your-path structure, with each persona page ending in a pre-filled WhatsApp message\n- Mobile Lighthouse: 100 performance, 100 accessibility",
+    "link": "https://teenagemothersmatters.netlify.app/",
+    "short": true
+  },
+  {
+    "section": "Projects",
+    "title": "DHD Community",
+    "detail": "Landing page for a healthcare community",
+    "dates": "",
+    "body": "- One promise and one path, with founding-member framing instead of fake scarcity\n- Mobile Lighthouse: 99 performance, 100 SEO",
+    "link": "https://dhdcommunity.netlify.app/",
+    "short": true
+  },
+  {
+    "section": "Projects",
+    "title": "Agent of Wickedness",
+    "detail": "Website for a Delta Force Mobile creator",
+    "dates": "",
+    "body": "- Tournaments, loadouts with copy buttons, videos and sign-ups, with its own admin",
+    "link": "https://abyss-of-wickedness.pages.dev/",
+    "short": true
+  },
+  {
+    "section": "Projects",
+    "title": "Olugab De Orient",
+    "detail": "Online apprenticeship application",
+    "dates": "",
+    "body": "- Turned a printed enrolment form into an online application with on-screen signatures and an admin for review",
+    "link": "",
+    "short": false
+  },
+  {
+    "section": "Projects",
+    "title": "Casmir Educational Services",
+    "detail": "Landing page and 4 persona pages for student services",
+    "dates": "",
+    "body": "- Home page that routes each visitor to the page for their situation\n- Mobile Lighthouse: 83 performance, 100 accessibility",
+    "link": "https://casmiracademic.netlify.app/",
+    "short": false
+  },
+  {
+    "section": "Projects",
+    "title": "St. Rina Creamery & Confectioneries",
+    "detail": "Landing page for a two-branch creamery",
+    "dates": "",
+    "body": "- Puts both branches one WhatsApp message away",
+    "link": "https://strina.netlify.app/",
+    "short": false
+  },
+  {
+    "section": "Projects",
+    "title": "Perfect Fit",
+    "detail": "WhatsApp ordering store for a clothing brand",
+    "dates": "",
+    "body": "- Catalogue with a WhatsApp cart and a bulk order form\n- Ran five usability tests on the store",
+    "link": "",
+    "short": false
+  },
+  {
+    "section": "Projects",
+    "title": "The Trust Researcher portfolio",
+    "detail": "HTML, CSS, JavaScript, Figma",
+    "dates": "",
+    "body": "- Research-driven portfolio exploring customer trust and conversion psychology",
+    "link": "",
+    "short": false
+  },
+  {
+    "section": "Skills",
+    "title": "Front end",
+    "detail": "",
+    "dates": "",
+    "body": "HTML, CSS, JavaScript, responsive design, semantic HTML, accessibility (WCAG basics), performance (Lighthouse)",
+    "link": "",
+    "short": true
+  },
+  {
+    "section": "Skills",
+    "title": "Back end and hosting",
+    "detail": "",
+    "dates": "",
+    "body": "Firebase (Auth, Firestore), Cloudinary, Cloudflare Pages, Netlify",
+    "link": "",
+    "short": true
+  },
+  {
+    "section": "Skills",
+    "title": "Conversion and UX",
+    "detail": "",
+    "dates": "",
+    "body": "Landing page audits, CRO, usability testing, user journey analysis, trust-focused UX, copywriting",
+    "link": "",
+    "short": true
+  },
+  {
+    "section": "Skills",
+    "title": "Analytics and testing (growing)",
+    "detail": "",
+    "dates": "",
+    "body": "GA4, Google Tag Manager, Microsoft Clarity, A/B testing, funnel analysis",
+    "link": "",
+    "short": true
+  },
+  {
+    "section": "Skills",
+    "title": "Tools",
+    "detail": "",
+    "dates": "",
+    "body": "Git, GitHub, VS Code, Figma, Chrome DevTools",
+    "link": "",
+    "short": true
+  },
+  {
+    "section": "Development",
+    "title": "Conversion Rate Optimization course",
+    "detail": "Catch Wisdom, in progress",
+    "dates": "",
+    "body": "- Expanding into SEO, analytics and experimentation",
+    "link": "",
+    "short": false
+  },
+  {
+    "section": "Development",
+    "title": "Devblog Accelerator",
+    "detail": "6-week cohort on developer blog writing",
+    "dates": "",
+    "body": "",
+    "link": "",
+    "short": false
+  },
+  {
+    "section": "Education",
+    "title": "University of Ilorin",
+    "detail": "B.Sc. Computer Engineering",
+    "dates": "Expected 2031",
+    "body": "",
+    "link": "",
+    "short": true
+  },
+  {
+    "section": "Closing line",
+    "title": "Research never ends. Only better questions begin.",
+    "detail": "",
+    "dates": "",
+    "body": "",
+    "link": "",
+    "short": false
+  }
+]

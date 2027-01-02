@@ -3,7 +3,8 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from './_env.js';
 import { typeKeys } from '../shared/schema.js';
-import { footer, BRAND } from '../render/layout.js';
+import { footer } from '../render/layout.js';
+import { writeCvFiles } from '../render/cv.js';
 import { homePage, projectPage, notesIndexPage, notePage, sitemapUrls } from '../render/pages.js';
 
 const root = new URL('../', import.meta.url);
@@ -68,12 +69,8 @@ for (const relPath of await htmlFiles(out)) {
   refreshed++;
 }
 
-const cv = new URL(`public/files/${BRAND.cvFile}`, out);
-if (!(await exists(cv))) {
-  const files = new URL('public/files/', out);
-  const match = (await readdir(files).catch(() => [])).find((f) => f.toLowerCase() === BRAND.cvFile.toLowerCase());
-  if (match) await cp(new URL(match, files), cv);
-}
+const cvFiles = await writeCvFiles(content.types.resume, new URL('public/files/', out));
+console.log(`CV files: ${cvFiles.report.join(', ')} from ${cvFiles.fromAdmin ? 'your Resume and CV lines' : 'the built-in lines'}.`);
 
 const today = new Date().toISOString().slice(0, 10);
 const oldMap = await readFile(new URL('sitemap.xml', src), 'utf8').catch(() => '');

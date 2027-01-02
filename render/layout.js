@@ -18,7 +18,8 @@ export const whatsappLink = (number, text = '') => {
   return `https://wa.me/${digits}${query}`;
 };
 
-export const cvHref = (depth) => `${rel(depth)}public/files/${encodeURIComponent(BRAND.cvFile)}`;
+export const fileHref = (depth, name) => `${rel(depth)}public/files/${encodeURIComponent(name)}`;
+export const cvHref = (depth) => fileHref(depth, BRAND.cvFile);
 
 export const absoluteUrl = (base, path = '') => {
   if (!path || /^https?:\/\//i.test(path)) return path;

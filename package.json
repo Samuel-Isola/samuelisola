@@ -2,7 +2,9 @@
   "name": "the-trust-researcher",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "node scripts/build-pages.js && SITE_DIR=.site node scripts/dev.js",
     "pages": "node scripts/build-pages.js",
@@ -18,5 +20,8 @@
     "upgrade": "node scripts/upgrade.js",
     "migrate": "node scripts/migrate.js",
     "stamp": "node scripts/stamp.js"
+  },
+  "dependencies": {
+    "pdfkit": "^0.17.2"
   }
 }

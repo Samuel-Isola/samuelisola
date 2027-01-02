@@ -120,6 +120,27 @@ service cloud.firestore {
       allow delete: if canWrite() && removable();
     }
 
+    function valid_resume(d) {
+      return d.keys().hasOnly(['section', 'title', 'detail', 'dates', 'body', 'link', 'short', 'status', 'order', 'imageIds', 'goLiveAt', 'createdAt', 'updatedAt', 'updatedBy', 'updatedByName'])
+        && d.get('status', 'draft') in ['draft', 'ready', 'live', 'hidden']
+        && (!('order' in d) || d.order is number)
+        && (!('imageIds' in d) || (d.imageIds is list && d.imageIds.size() <= 60))
+        && (!('goLiveAt' in d) || d.goLiveAt == null || d.goLiveAt is int)
+        && (!('section' in d) || (d.section == null || d.section == '' || d.section in ['Heading', 'Summary', 'Experience', 'Projects', 'Skills', 'Development', 'Education', 'Closing line']))
+        && (!('title' in d) || (d.title is string && d.title.size() <= 200))
+        && (!('detail' in d) || (d.detail is string && d.detail.size() <= 300))
+        && (!('dates' in d) || (d.dates is string && d.dates.size() <= 100))
+        && (!('body' in d) || (d.body is string && d.body.size() <= 1820))
+        && (!('link' in d) || (d.link is string && d.link.size() <= 300))
+        && (!('short' in d) || d.short is bool);
+    }
+    match /resume/{id} {
+      allow read: if isStaff();
+      allow create: if canWrite() && has('allTypes') && stamped() && statusOk() && scheduleOk() && valid_resume(request.resource.data);
+      allow update: if canWrite() && has('allTypes') && stamped() && statusOk() && scheduleOk() && valid_resume(request.resource.data);
+      allow delete: if canWrite() && removable();
+    }
+
     function validPage_home(d) {
       return d.keys().hasOnly(['hero', 'problem', 'how', 'work', 'kit', 'notes', 'about', 'faq', 'audit', '_live', 'updatedAt', 'updatedBy', 'updatedByName'])
         && (!('hero' in d) || (d.hero is map && d.hero.keys().hasOnly(['eyebrow', 'title', 'lead', 'bullets', 'button', 'reassure'])
@@ -444,7 +465,7 @@ service cloud.firestore {
       allow create: if isStaff() && has('activity')
         && request.resource.data.by == request.auth.uid && mine(request.resource.data.get('byName', ''))
         && request.resource.data.keys().hasOnly(['type', 'col', 'id', 'title', 'before', 'reason', 'by', 'byName', 'at'])
-        && request.resource.data.get('col', ['projects'][0]) in ['projects', 'notes', 'reviews']
+        && request.resource.data.get('col', ['projects'][0]) in ['projects', 'notes', 'reviews', 'resume']
         && request.resource.data.get('id', 'x').matches('^[A-Za-z0-9_-]{1,64}$')
         && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 200
         && request.resource.data.get('reason', '') is string && request.resource.data.get('reason', '').size() <= 300

@@ -460,6 +460,11 @@ p + p {
 .ico--chat {
 	--ico: var(--i-chat);
 }
+.cv-more {
+	margin-top: 0.6rem;
+	font-size: var(--step--1);
+	color: var(--ink-soft);
+}
 .link-arrow {
 	display: inline-flex;
 	align-items: center;

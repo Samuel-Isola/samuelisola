@@ -78,6 +78,21 @@ export const types = {
       short:  { type: 'text', label: 'Short version for the top of the home page', max: 140, help: 'Optional. The first review with a short version shows next to the main button.' },
     },
   },
+  resume: {
+    label: 'Resume and CV',
+    one: 'CV line',
+    title: 'title',
+    subtitle: ['section', 'detail'],
+    fields: {
+      section: { type: 'select', label: 'Part of the CV', required: true, options: ['Heading', 'Summary', 'Experience', 'Projects', 'Skills', 'Development', 'Education', 'Closing line'], help: 'Your lines replace the built-in CV once a Heading line is live. Heading holds your name and contacts.' },
+      title:   { type: 'text', label: 'Title', required: true, max: 90, placeholder: 'Imperial Embroidery Palace', help: 'Your name for Heading, otherwise the job, project, skill group or school.' },
+      detail:  { type: 'text', label: 'Line under the title', max: 140, placeholder: 'Landing page for an embroidery shop' },
+      dates:   { type: 'text', label: 'Dates', max: 40, placeholder: '2025 to present' },
+      body:    { type: 'textarea', label: 'Text', max: 900, help: 'Start a line with a dash and a space for a bullet. For Heading, put one contact on each line.' },
+      link:    { type: 'url', label: 'Link', help: 'Optional. Shown under the entry.' },
+      short:   { type: 'toggle', label: 'Also on the one-page resume', help: 'The full CV always has every live line. Turn this on to keep the line on the resume too.' },
+    },
+  },
 };
 
 export const pages = {
